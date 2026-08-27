@@ -1,0 +1,39 @@
+options {
+          listen-on port 53 { 127.0.0.1; };
+          directory       "@@bind_zonefiles@@";
+          dump-file       "@@bind_zonefiles@@/data/cache_dump.db";
+          statistics-file "@@bind_zonefiles@@/data/named_stats.txt";
+          memstatistics-file "@@bind_zonefiles@@/data/named_mem_stats.txt";
+          allow-query     { localhost; };
+          recursion yes;
+};
+
+# Adapted from Cobbler's built-in cheetah/etc/named.template. The built-in "logging" block writes
+# to the relative path "data/named.run", whose directory is never created, so named fails at
+# startup. Logging to stderr instead lands in "docker compose logs cobbler-dns".
+logging {
+        channel stdout_log {
+                stderr;
+                severity dynamic;
+                print-time yes;
+                print-severity yes;
+                print-category yes;
+        };
+        category default { stdout_log; };
+        category queries { stdout_log; };
+};
+
+#for $zone in $forward_zones
+zone "${zone}." {
+    type master;
+    file "$zone";
+};
+
+#end for
+#for $zone, $arpa in $reverse_zones
+zone "${arpa}." {
+    type master;
+    file "$zone";
+};
+
+#end for

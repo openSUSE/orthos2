@@ -160,6 +160,10 @@ package-lock.json
 /docker/secrets/*
 !/docker/secrets/.keep
 
+# Cobbler distro source tree for the dev stack (see setup_fake_cobbler_distro.py)
+/distro-sources/
+
+
 # Ignore AI stuff
 .github/instructions/codacy.instructions.md
 .claude
