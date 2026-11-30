@@ -40,11 +40,15 @@ class FetchNetboxDeviceTypeTest(TestCase):
         )
 
     def _fetch_netbox(self, netbox_record) -> None:
-        with patch.object(
-            self.machine, "fetch_netbox_record", return_value=netbox_record
-        ), patch("orthos2.data.models.machine.Netbox") as mocked_netbox_cls, patch(
-            "orthos2.data.models.machine.DeviceType.get_or_create_from_netbox"
-        ) as mocked_resolver:
+        with (
+            patch.object(
+                self.machine, "fetch_netbox_record", return_value=netbox_record
+            ),
+            patch("orthos2.data.models.machine.Netbox") as mocked_netbox_cls,
+            patch(
+                "orthos2.data.models.machine.DeviceType.get_or_create_from_netbox"
+            ) as mocked_resolver,
+        ):
             mocked_netbox_instance = mocked_netbox_cls.get_instance.return_value
             mocked_netbox_instance.check_interface_no_mgmt_by_id.return_value = []
             mocked_netbox_instance.check_interface_mgmt_by_id.return_value = []

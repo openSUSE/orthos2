@@ -54,11 +54,14 @@ class GetOrCreateFromNetboxTest(TestCase):
             **NETBOX_DEVICETYPE_RECORD,
             "manufacturer": {"id": 99, "name": "AcmeCorp", "slug": "acmecorp"},
         }
-        with patch(
-            "orthos2.data.models.devicetype.Netbox"
-        ) as mocked_devicetype_netbox_cls, patch(
-            "orthos2.data.models.manufacturer.Netbox"
-        ) as mocked_manufacturer_netbox_cls:
+        with (
+            patch(
+                "orthos2.data.models.devicetype.Netbox"
+            ) as mocked_devicetype_netbox_cls,
+            patch(
+                "orthos2.data.models.manufacturer.Netbox"
+            ) as mocked_manufacturer_netbox_cls,
+        ):
             mocked_devicetype_netbox_cls.get_instance.return_value.fetch_device_type.return_value = (
                 record
             )
@@ -94,11 +97,14 @@ class GetOrCreateFromNetboxTest(TestCase):
         existing_amd = Manufacturer.objects.get(name="AMD")
         assert existing_amd.netbox_id == 0
 
-        with patch(
-            "orthos2.data.models.devicetype.Netbox"
-        ) as mocked_devicetype_netbox_cls, patch(
-            "orthos2.data.models.manufacturer.Netbox"
-        ) as mocked_manufacturer_netbox_cls:
+        with (
+            patch(
+                "orthos2.data.models.devicetype.Netbox"
+            ) as mocked_devicetype_netbox_cls,
+            patch(
+                "orthos2.data.models.manufacturer.Netbox"
+            ) as mocked_manufacturer_netbox_cls,
+        ):
             mocked_devicetype_netbox_cls.get_instance.return_value.fetch_device_type.return_value = (
                 NETBOX_DEVICETYPE_RECORD
             )

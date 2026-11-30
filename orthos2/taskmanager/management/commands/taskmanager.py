@@ -23,7 +23,7 @@ class Command(BaseCommand):
     )
 
     def add_arguments(self, parser: CommandParser) -> None:
-        for (args, kwargs) in self.OPTIONS:
+        for args, kwargs in self.OPTIONS:
             parser.add_argument(*args, **kwargs)  # type: ignore
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:

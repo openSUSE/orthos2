@@ -100,7 +100,7 @@ class VirtualMachineAPIFormTests(TestCase):
                 "image": "none",
                 "networkinterfaces": "2",
             },
-            **{"virtualization_api": host.virtualization_api}  # type: ignore
+            **{"virtualization_api": host.virtualization_api},  # type: ignore
         )
 
         # Assert

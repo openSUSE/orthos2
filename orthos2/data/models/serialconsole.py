@@ -64,10 +64,12 @@ class SerialConsole(models.Model):
         help_text="Mechanism how to set up and retrieve serial console data",
     )
 
-    port: "models.SmallIntegerField[Optional[int], Optional[int]]" = models.SmallIntegerField(
-        null=True,
-        blank=True,
-        help_text="On which physical port of the Dedicated Console Server is this machine connected?",
+    port: "models.SmallIntegerField[Optional[int], Optional[int]]" = (
+        models.SmallIntegerField(
+            null=True,
+            blank=True,
+            help_text="On which physical port of the Dedicated Console Server is this machine connected?",
+        )
     )
 
     command: "models.CharField[Optional[str], Optional[str]]" = models.CharField(
@@ -77,12 +79,14 @@ class SerialConsole(models.Model):
         help_text="Use this with the 'command' type. Template matching applies.",
     )
 
-    rendered_command: "models.CharField[Optional[str], Optional[str]]" = models.CharField(
-        max_length=1024,
-        null=True,
-        blank=True,
-        help_text="Final command which is constructed using above info and synced to cscreen server"
-        " /etc/cscreenrc config",
+    rendered_command: "models.CharField[Optional[str], Optional[str]]" = (
+        models.CharField(
+            max_length=1024,
+            null=True,
+            blank=True,
+            help_text="Final command which is constructed using above info and synced to cscreen server"
+            " /etc/cscreenrc config",
+        )
     )
 
     comment: "models.CharField[Optional[str], Optional[str]]" = models.CharField(
@@ -106,13 +110,15 @@ class SerialConsole(models.Model):
         ' "None" will remove console= kernel paramter',
     )
 
-    kernel_device_num: "models.PositiveSmallIntegerField[int, int]" = models.PositiveSmallIntegerField(
-        null=False,
-        validators=[MaxValueValidator(1024)],
-        default=0,
-        verbose_name="Kernel Device number",
-        help_text="""The kernel device number is concatenated to the kernel device string (see above).
+    kernel_device_num: "models.PositiveSmallIntegerField[int, int]" = (
+        models.PositiveSmallIntegerField(
+            null=False,
+            validators=[MaxValueValidator(1024)],
+            default=0,
+            verbose_name="Kernel Device number",
+            help_text="""The kernel device number is concatenated to the kernel device string (see above).
 A value of 1 might end up in console=ttyS1 kernel command line paramter.""",
+        )
     )
 
     def __str__(self) -> str:

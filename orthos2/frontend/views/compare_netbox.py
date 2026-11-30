@@ -69,9 +69,9 @@ class NetboxOrthosComparisionRunListView(PermissionRequiredMixin, ListView):
         context = super(NetboxOrthosComparisionRunListView, self).get_context_data(**kwargs)  # type: ignore
         context["run_list"] = self.object_list  # type: ignore
 
-        context[
-            "object_types"
-        ] = NetboxOrthosComparisionRun.NetboxOrthosComparisionItemTypes.choices
+        context["object_types"] = (
+            NetboxOrthosComparisionRun.NetboxOrthosComparisionItemTypes.choices
+        )
         context["object_type"] = self.request.GET.get("object_type", "")
         context["date_from"] = self.request.GET.get("date_from", "")
         context["date_to"] = self.request.GET.get("date_to", "")
