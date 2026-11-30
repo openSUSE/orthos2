@@ -57,11 +57,14 @@ class MachinePreDeleteSignalTests(TestCase):
         """
         machine = Machine.objects.get(fqdn="testsys.orthos2.test")
 
-        with mock.patch.object(
-            CobblerServer,
-            "remove",
-            side_effect=OSError(101, "Network is unreachable"),
-        ), mock.patch("orthos2.data.signals.logger") as mock_logger:
+        with (
+            mock.patch.object(
+                CobblerServer,
+                "remove",
+                side_effect=OSError(101, "Network is unreachable"),
+            ),
+            mock.patch("orthos2.data.signals.logger") as mock_logger,
+        ):
             machine.delete()
 
         mock_logger.warning.assert_called_once()
@@ -123,11 +126,14 @@ class RemotePowerDevicePreDeleteSignalTests(TestCase):
         """
         device = RemotePowerDevice.objects.get(fqdn="bmc.orthos2.test")
 
-        with mock.patch.object(
-            CobblerServer,
-            "remove_by_name",
-            side_effect=OSError(101, "Network is unreachable"),
-        ), mock.patch("orthos2.data.signals.logger") as mock_logger:
+        with (
+            mock.patch.object(
+                CobblerServer,
+                "remove_by_name",
+                side_effect=OSError(101, "Network is unreachable"),
+            ),
+            mock.patch("orthos2.data.signals.logger") as mock_logger,
+        ):
             device.delete()
 
         mock_logger.warning.assert_called_once()
@@ -186,11 +192,14 @@ class MachineDomainChangeSignalTests(TestCase):
         new_domain.cobbler_server = machine
         new_domain.save()
 
-        with mock.patch(
-            "orthos2.data.signals.signal_cobbler_machine_update.send"
-        ) as mock_update_send, mock.patch(
-            "orthos2.data.signals.signal_cobbler_sync_dhcp.send"
-        ) as mock_sync_send:
+        with (
+            mock.patch(
+                "orthos2.data.signals.signal_cobbler_machine_update.send"
+            ) as mock_update_send,
+            mock.patch(
+                "orthos2.data.signals.signal_cobbler_sync_dhcp.send"
+            ) as mock_sync_send,
+        ):
             machine.fqdn = "testsys.other.orthos2.test"
             machine.save()
 
@@ -260,11 +269,14 @@ class MachineDomainChangeSignalTests(TestCase):
         """
         machine = Machine.objects.get(fqdn="testsys.orthos2.test")
 
-        with mock.patch.object(
-            CobblerServer,
-            "remove_by_name",
-            side_effect=OSError(101, "Network is unreachable"),
-        ), mock.patch("orthos2.data.models.machine.logger") as mock_logger:
+        with (
+            mock.patch.object(
+                CobblerServer,
+                "remove_by_name",
+                side_effect=OSError(101, "Network is unreachable"),
+            ),
+            mock.patch("orthos2.data.models.machine.logger") as mock_logger,
+        ):
             self._switch_machine_to_new_domain(machine)
 
         mock_logger.warning.assert_called_once()

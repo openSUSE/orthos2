@@ -71,7 +71,7 @@ jobs:
         with:
           options: |
             --include '(\.pyi?|\.ipynb)$' --check --diff --safe --verbose
-          version: "22.3.0"
+          version: "24.3.0"
   pylint:
     runs-on: ubuntu-latest
     strategy:

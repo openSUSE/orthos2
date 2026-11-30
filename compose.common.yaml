@@ -56,6 +56,9 @@ services:
       orthos:
         aliases:
           - authentik.orthos2.test
+          # cobblerd/http-api don't listen on port 80; this alias routes plain
+          # "http://cobbler.orthos2.test/cobbler_api" calls to Traefik, which path-routes them.
+          - cobbler.orthos2.test
     security_opt:
       - label:disable
   orthos2:
@@ -121,23 +124,173 @@ services:
       interval: 1s
       timeout: 5s
       retries: 10
-  cobbler:
-    hostname: cobbler.orthos2.test
-    build:
-      context: docker/cobbler
-      dockerfile: cobbler.dockerfile
-      secrets:
-        - SCCcredentials
+  # Cobbler runs as upstream's published images, see
+  # https://cobbler.readthedocs.io/en/latest/user-guide/docker-deployment.html
+  cobblerd:
+    image: ghcr.io/cobbler/cobblerd:v4.0.0
+    command: ["cobblerd", "-F"]
+    environment:
+      COBBLER_XMLRPC_BIND_ADDRESS_V4: "0.0.0.0"
+    configs:
+      - source: cobbler-settings
+        target: /etc/cobbler/settings.yaml
+        mode: 0640
+      - source: cobbler-logging-config
+        target: /etc/cobbler/logging_config.conf
+        mode: 0644
+      # Only cobblerd renders DHCP config, so http-api doesn't need these.
+      # Registered by docker/orthos/setup_cobbler_dhcp_templates.py.
+      - source: cobbler-dhcp-template
+        target: /var/lib/cobbler/templates/orthos2-dhcp.template
+        mode: 0644
+      - source: cobbler-dhcpv6-template
+        target: /var/lib/cobbler/templates/orthos2-dhcp6.template
+        mode: 0644
+      # Registered by docker/orthos/setup_cobbler_dns_templates.py.
+      - source: cobbler-named-template
+        target: /var/lib/cobbler/templates/orthos2-named.template
+        mode: 0644
+    volumes:
+      - cobbler-etc:/etc/cobbler:z
+      - cobbler-var-lib:/var/lib/cobbler:z
+      - cobbler-webdir:/srv/www/cobbler:z
+      - cobbler-tftproot:/srv/tftpboot:z
+      - cobbler-dhcp-config:/etc/cobbler-dhcp:z
+      - cobbler-dns-config:/etc/cobbler-dns:z
+      # Zone files (settings.bind_zonefile_path) must be shared with cobbler-dns.
+      - cobbler-dns-zones:/var/lib/named:z
+      # Required to restart the sidecar DHCP & DNS containers
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Distro kernels/initrds are served straight from here (dynamic_httpd/dynamic_tftp), and
+      # a Distro's "kernel"/"initrd" paths must point here to pass cobblerd's existence check.
+      - type: bind
+        source: ${COBBLER_DISTRO_SOURCE_DIR:-./distro-sources}
+        target: /srv/distro-sources
+        read_only: true
+        bind:
+          create_host_path: true
     networks:
       - orthos
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.cobbler-http.rule=Host(`cobbler.orthos2.test`)"
-      - "traefik.http.routers.cobbler-http.entrypoints=web"
-      - "traefik.http.routers.cobbler-https.rule=Host(`cobbler.orthos2.test`)"
-      - "traefik.http.routers.cobbler-https.entrypoints=websecure"
-      - "traefik.http.routers.cobbler-https.tls=true"
-      - "traefik.http.services.cobbler.loadbalancer.server.port=80"
+      - "traefik.http.routers.cobbler-api-http.rule=Host(`cobbler.orthos2.test`) && PathPrefix(`/cobbler_api`)"
+      - "traefik.http.routers.cobbler-api-http.entrypoints=web"
+      - "traefik.http.routers.cobbler-api-http.middlewares=cobbler-api-strip"
+      - "traefik.http.routers.cobbler-api-https.rule=Host(`cobbler.orthos2.test`) && PathPrefix(`/cobbler_api`)"
+      - "traefik.http.routers.cobbler-api-https.entrypoints=websecure"
+      - "traefik.http.routers.cobbler-api-https.tls=true"
+      - "traefik.http.routers.cobbler-api-https.middlewares=cobbler-api-strip"
+      - "traefik.http.middlewares.cobbler-api-strip.stripprefix.prefixes=/cobbler_api"
+      - "traefik.http.services.cobbler-api.loadbalancer.server.port=25151"
+    security_opt:
+      - label:disable
+    restart: unless-stopped
+
+  http-api:
+    image: ghcr.io/cobbler/cobblerd:v4.0.0
+    command: ["gunicorn", "cobbler.services:application", "--bind", "0.0.0.0:8000"]
+    environment:
+      COBBLER_XMLRPC_HOST: "cobblerd"
+    configs:
+      - source: cobbler-settings
+        target: /etc/cobbler/settings.yaml
+        mode: 0440
+    volumes:
+      - cobbler-webdir:/srv/www/cobbler:ro,z
+      - cobbler-tftproot:/srv/tftpboot:ro,z
+      - type: bind
+        source: ${COBBLER_DISTRO_SOURCE_DIR:-./distro-sources}
+        target: /srv/distro-sources
+        read_only: true
+        bind:
+          create_host_path: true
+    networks:
+      - orthos
+    depends_on:
+      cobblerd:
+        condition: service_healthy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.cobbler-http-api-http.rule=Host(`cobbler.orthos2.test`) && (PathPrefix(`/cblr`) || PathPrefix(`/httpboot`) || PathPrefix(`/images`))"
+      - "traefik.http.routers.cobbler-http-api-http.entrypoints=web"
+      - "traefik.http.routers.cobbler-http-api-http.middlewares=cobbler-svc-strip"
+      - "traefik.http.routers.cobbler-http-api-https.rule=Host(`cobbler.orthos2.test`) && (PathPrefix(`/cblr`) || PathPrefix(`/httpboot`) || PathPrefix(`/images`))"
+      - "traefik.http.routers.cobbler-http-api-https.entrypoints=websecure"
+      - "traefik.http.routers.cobbler-http-api-https.tls=true"
+      - "traefik.http.routers.cobbler-http-api-https.middlewares=cobbler-svc-strip"
+      - "traefik.http.middlewares.cobbler-svc-strip.stripprefix.prefixes=/cblr/svc"
+      - "traefik.http.services.cobbler-http-api.loadbalancer.server.port=8000"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    restart: unless-stopped
+
+  cobbler-tftp:
+    image: ghcr.io/cobbler/cobbler-tftp:latest
+    environment:
+      COBBLER_XMLRPC_HOST: "cobblerd"
+    ports:
+      - "69:69/udp"
+    networks:
+      - orthos
+    depends_on:
+      cobblerd:
+        condition: service_healthy
+    restart: unless-stopped
+
+  cobbler-dhcp:
+    image: ghcr.io/cobbler/cobbler-dhcp:v4.0.0
+    networks:
+      - orthos
+    volumes:
+      - cobbler-dhcp-config:/etc/cobbler-dhcp:ro,z
+    depends_on:
+      cobblerd:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Same image as "cobbler-dhcp" in DHCPv6 mode. It reads dhcpd6.conf from the shared directory
+  # because the image only symlinks dhcpd.conf. The lease file must be bootstrapped because dhcpd
+  # exits if it is missing.
+  #
+  # The image bakes in the label "cobbler.io/managed-service=dhcp". It is overridden to "dhcp6"
+  # (see docker_service_labels below), since cobblerd's restart-by-label lookup fails if more than
+  # one container carries the same label.
+  cobbler-dhcp6:
+    image: ghcr.io/cobbler/cobbler-dhcp:v4.0.0
+    entrypoint:
+      - sh
+      - -c
+      - |
+        mkdir -p /var/lib/dhcp6/db && touch -a /var/lib/dhcp6/db/dhcpd6.leases && \
+        exec dhcpd -6 -f -cf /etc/cobbler-dhcp/dhcpd6.conf -lf /var/lib/dhcp6/db/dhcpd6.leases
+    labels:
+      - "cobbler.io/managed-service=dhcp6"
+    networks:
+      - orthos
+    volumes:
+      - cobbler-dhcp-config:/etc/cobbler-dhcp:ro,z
+    depends_on:
+      cobblerd:
+        condition: service_healthy
+    restart: unless-stopped
+
+  cobbler-dns:
+    image: ghcr.io/cobbler/cobbler-dns:v4.0.0
+    volumes:
+      - cobbler-dns-config:/etc/cobbler-dns:ro,z
+      # Read-write: named's "directory" is this path and it refuses to start if it isn't writable.
+      - cobbler-dns-zones:/var/lib/named:z
+    networks:
+      - orthos
+    depends_on:
+      cobblerd:
+        condition: service_healthy
+    restart: unless-stopped
+
   cobbler_http_sd:
     build:
       context: docker/cobbler-http-sd
@@ -147,8 +300,8 @@ services:
     networks:
       - orthos
     depends_on:
-      cobbler:
-        condition: service_started
+      cobblerd:
+        condition: service_healthy
     volumes:
       - ./docker/cobbler-http-sd/servers.dev.json:/etc/cobbler-http-sd/servers.json:ro,z
   serial_console:
@@ -189,8 +342,119 @@ services:
 secrets:
   SCCcredentials:
     file: docker/secrets/SCCcredentials
+
+# Injected into both cobblerd and http-api; only lists keys that differ from Cobbler's defaults.
+# "modules" must be complete: from_dict() replaces top-level keys wholesale instead of merging.
+configs:
+  cobbler-settings:
+    content: |
+      tftpboot_location: "/srv/tftpboot"
+      webdir: "/srv/www/cobbler"
+      manage_tftpd: false
+      server: "cobbler.orthos2.test"
+      # Without these, `cobbler sync` never writes the dhcpd.conf/named.conf that the
+      # cobbler-dhcp/cobbler-dns sidecars read, so they would crash-loop indefinitely.
+      manage_dhcp_v4: true
+      manage_dhcp_v6: true
+      manage_dns: true
+      # Keep false so a settings schema change fails loudly instead of being silently rewritten.
+      # Flip to true only when upgrading across a schema-breaking version with an existing volume.
+      auto_migrate_settings: false
+      # Forward zone: plain domain name(s), matched by longest DNS-name suffix.
+      manage_forward_zones:
+        - "orthos2.test"
+      # Reverse zone: a dotted-decimal prefix (not CIDR) - "192.0.2" covers 192.0.2.0/24.
+      #
+      # The "2001:db8" entry is required: bind.py raises a KeyError and aborts `cobbler sync`
+      # for any IPv6 host whose network has no matching entry here.
+      manage_reverse_zones:
+        - "192.0.2"
+        - "2001:db8"
+      # Must match the "cobbler-dns-zones" volume mount.
+      bind_zonefile_path: "/var/lib/named"
+
+      modules:
+        authentication:
+          module: "authentication.configfile"
+          hash_algorithm: "sha3_512"
+        authorization:
+          module: "authorization.allowall"
+        dns:
+          module: "managers.bind"
+        dhcp:
+          module: "managers.isc"
+        httpd:
+          module: "managers.dynamic_httpd"
+        tftpd:
+          module: "managers.dynamic_tftp"
+        process_management:
+          module: "auto"
+          docker_socket_path: "/var/run/docker.sock"
+          docker_service_labels:
+            dhcpd: "dhcp"
+            dhcpd4: "dhcp"
+            # "cobbler-dhcp6" overrides its managed-service label to avoid colliding with "dhcp".
+            dhcpd6: "dhcp6"
+            named: "dns"
+            dnsmasq: "dnsmasq"
+        serializers:
+          module: "serializers.file"
+
+  # Logs DEBUG to stdout only, so it shows up in "docker compose logs cobblerd" and no log file
+  # accumulates inside the container.
+  cobbler-logging-config:
+    content: |
+      [loggers]
+      keys=root
+
+      [handlers]
+      keys=stdout
+
+      [formatters]
+      keys=stdout
+
+      [logger_root]
+      level=DEBUG
+      handlers=stdout
+
+      [handler_stdout]
+      class=StreamHandler
+      level=DEBUG
+      formatter=stdout
+      args=(sys.stdout,)
+
+      [formatter_stdout]
+      format=%(levelname)s | %(message)s
+      class=logging.Formatter
+
+  # DHCPv4/v6 templates for the "192.0.2.0/24"/"2001:db8::/64" dev networks. Cobbler 4.0 selects
+  # templates by tag, so they only take effect once setup_cobbler_dhcp_templates.py registers
+  # them as "dhcpv4"/"dhcpv6" + "active".
+  cobbler-dhcp-template:
+    file: docker/orthos/cobbler-templates/dhcp.template
+  cobbler-dhcpv6-template:
+    file: docker/orthos/cobbler-templates/dhcp6.template
+
+  # Replaces the built-in "named_primary" template, whose logging block stops "cobbler-dns" from
+  # starting (see named.template).
+  cobbler-named-template:
+    file: docker/orthos/cobbler-templates/named.template
+
 volumes:
   database:
     driver: local
+  cobbler-etc:
+  cobbler-var-lib:
+  cobbler-webdir:
+  cobbler-tftproot:
+  cobbler-dhcp-config:
+  cobbler-dns-config:
+  cobbler-dns-zones:
 networks:
+  # Pinned so dhcp.template's dummy subnet can match it: dhcpd refuses to listen on an interface
+  # without a matching "subnet" declaration.
   orthos:
+    ipam:
+      config:
+        - subnet: "172.20.0.0/16"
+          gateway: "172.20.0.1"

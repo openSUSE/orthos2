@@ -410,12 +410,14 @@ class Machine(models.Model):
         help_text="Reservation expires at xx.yy.zzzz (max 90 days)",
     )
 
-    reserved_reason: "models.CharField[Optional[str], Optional[str]]" = models.CharField(
-        "Reservation reason",
-        max_length=512,
-        blank=True,
-        null=True,
-        help_text="Why do you need this machine (bug no, jira feature, what do you test/work on)?",
+    reserved_reason: "models.CharField[Optional[str], Optional[str]]" = (
+        models.CharField(
+            "Reservation reason",
+            max_length=512,
+            blank=True,
+            null=True,
+            help_text="Why do you need this machine (bug no, jira feature, what do you test/work on)?",
+        )
     )
 
     reserved_permanently: "models.BooleanField[bool, bool]" = models.BooleanField(

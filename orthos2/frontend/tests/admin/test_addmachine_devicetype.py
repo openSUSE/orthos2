@@ -60,11 +60,12 @@ class AddMachineDeviceTypeTest(TestCase):
         )
 
     def test_new_device_gets_device_type_resolved(self) -> None:
-        with patch(
-            "orthos2.frontend.forms.addmachine.Netbox"
-        ) as mocked_netbox_cls, patch(
-            "orthos2.frontend.forms.addmachine.DeviceType.get_or_create_from_netbox"
-        ) as mocked_resolver:
+        with (
+            patch("orthos2.frontend.forms.addmachine.Netbox") as mocked_netbox_cls,
+            patch(
+                "orthos2.frontend.forms.addmachine.DeviceType.get_or_create_from_netbox"
+            ) as mocked_resolver,
+        ):
             mocked_netbox_cls.get_instance.return_value.fetch_device.return_value = (
                 NETBOX_DEVICE_RECORD
             )
@@ -82,11 +83,12 @@ class AddMachineDeviceTypeTest(TestCase):
             system=self.system,
             architecture=Architecture.objects.get(name="x86_64"),
         )
-        with patch(
-            "orthos2.frontend.forms.addmachine.Netbox"
-        ) as mocked_netbox_cls, patch(
-            "orthos2.frontend.forms.addmachine.DeviceType.get_or_create_from_netbox"
-        ) as mocked_resolver:
+        with (
+            patch("orthos2.frontend.forms.addmachine.Netbox") as mocked_netbox_cls,
+            patch(
+                "orthos2.frontend.forms.addmachine.DeviceType.get_or_create_from_netbox"
+            ) as mocked_resolver,
+        ):
             mocked_netbox_cls.get_instance.return_value.fetch_device.return_value = (
                 NETBOX_DEVICE_RECORD
             )
@@ -99,11 +101,12 @@ class AddMachineDeviceTypeTest(TestCase):
         assert existing_machine.device_type_id == self.device_type.pk
 
     def test_vm_object_type_skips_device_type_resolution(self) -> None:
-        with patch(
-            "orthos2.frontend.forms.addmachine.Netbox"
-        ) as mocked_netbox_cls, patch(
-            "orthos2.frontend.forms.addmachine.DeviceType.get_or_create_from_netbox"
-        ) as mocked_resolver:
+        with (
+            patch("orthos2.frontend.forms.addmachine.Netbox") as mocked_netbox_cls,
+            patch(
+                "orthos2.frontend.forms.addmachine.DeviceType.get_or_create_from_netbox"
+            ) as mocked_resolver,
+        ):
             mocked_netbox_cls.get_instance.return_value.fetch_vm.return_value = (
                 NETBOX_VM_RECORD
             )

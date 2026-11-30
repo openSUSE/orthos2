@@ -28,9 +28,11 @@ def annotation(request: "AuthenticatedHttpRequest", machine_id: int) -> JsonResp
 
     data: Dict[str, Any] = {
         "text": urlize(target_annotation.text),
-        "reporter": target_annotation.reporter.username  # type: ignore
-        if target_annotation.reporter
-        else "",
+        "reporter": (
+            target_annotation.reporter.username  # type: ignore
+            if target_annotation.reporter
+            else ""
+        ),
         "date": "{:%Y-%m-%d}".format(target_annotation.created),
     }
     return JsonResponse(data)

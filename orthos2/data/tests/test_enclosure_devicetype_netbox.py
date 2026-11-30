@@ -40,11 +40,14 @@ class FetchNetboxDeviceTypeTest(TestCase):
         self.enclosure = Enclosure.objects.create(name="test-enclosure", netbox_id=42)
 
     def _fetch_netbox(self, netbox_record) -> None:
-        with patch.object(
-            self.enclosure, "fetch_netbox_record", return_value=netbox_record
-        ), patch(
-            "orthos2.data.models.enclosure.DeviceType.get_or_create_from_netbox"
-        ) as mocked_resolver:
+        with (
+            patch.object(
+                self.enclosure, "fetch_netbox_record", return_value=netbox_record
+            ),
+            patch(
+                "orthos2.data.models.enclosure.DeviceType.get_or_create_from_netbox"
+            ) as mocked_resolver,
+        ):
             mocked_resolver.return_value = self.device_type
             self.enclosure.fetch_netbox()
         self._mocked_resolver = mocked_resolver
