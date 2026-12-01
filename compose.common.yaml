@@ -5,6 +5,9 @@
 # images in the required order (see docker/compose#6332):
 #   make up-dev
 #   make up-testing
+# The Cobbler version of all cobbler-* images (except cobbler-tftp, which is versioned
+# separately) is the COBBLER_VERSION environment variable, default v4.0.1
+# (override: `COBBLER_VERSION=v4.0.2 make up-dev`).
 #
 # compose.dev.override.yml (Traefik routing for the "netbox" service pulled in via the
 # include: below) must stay a separate -f layer rather than a service block in this file:
@@ -127,7 +130,7 @@ services:
   # Cobbler runs as upstream's published images, see
   # https://cobbler.readthedocs.io/en/latest/user-guide/docker-deployment.html
   cobblerd:
-    image: ghcr.io/cobbler/cobblerd:v4.0.0
+    image: ghcr.io/cobbler/cobblerd:${COBBLER_VERSION:-v4.0.1}
     command: ["cobblerd", "-F"]
     environment:
       COBBLER_XMLRPC_BIND_ADDRESS_V4: "0.0.0.0"
@@ -187,7 +190,7 @@ services:
     restart: unless-stopped
 
   http-api:
-    image: ghcr.io/cobbler/cobblerd:v4.0.0
+    image: ghcr.io/cobbler/cobblerd:${COBBLER_VERSION:-v4.0.1}
     command: ["gunicorn", "cobbler.services:application", "--bind", "0.0.0.0:8000"]
     environment:
       COBBLER_XMLRPC_HOST: "cobblerd"
@@ -229,7 +232,7 @@ services:
     restart: unless-stopped
 
   cobbler-tftp:
-    image: ghcr.io/cobbler/cobbler-tftp:latest
+    image: ghcr.io/cobbler/cobbler-tftp:v0.1.0
     environment:
       COBBLER_XMLRPC_HOST: "cobblerd"
     ports:
@@ -242,7 +245,7 @@ services:
     restart: unless-stopped
 
   cobbler-dhcp:
-    image: ghcr.io/cobbler/cobbler-dhcp:v4.0.0
+    image: ghcr.io/cobbler/cobbler-dhcp:${COBBLER_VERSION:-v4.0.1}
     networks:
       - orthos
     volumes:
@@ -260,7 +263,7 @@ services:
   # (see docker_service_labels below), since cobblerd's restart-by-label lookup fails if more than
   # one container carries the same label.
   cobbler-dhcp6:
-    image: ghcr.io/cobbler/cobbler-dhcp:v4.0.0
+    image: ghcr.io/cobbler/cobbler-dhcp:${COBBLER_VERSION:-v4.0.1}
     entrypoint:
       - sh
       - -c
@@ -279,7 +282,7 @@ services:
     restart: unless-stopped
 
   cobbler-dns:
-    image: ghcr.io/cobbler/cobbler-dns:v4.0.0
+    image: ghcr.io/cobbler/cobbler-dns:${COBBLER_VERSION:-v4.0.1}
     volumes:
       - cobbler-dns-config:/etc/cobbler-dns:ro,z
       # Read-write: named's "directory" is this path and it refuses to start if it isn't writable.
