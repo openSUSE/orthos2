@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "orthos2"
-version = "1.22"
+version = "2.0"
 description = "Machine administration server"
 readme = {file = "README.md", content-type = "text/markdown"}
 authors = [{name = "orthos team"}]
