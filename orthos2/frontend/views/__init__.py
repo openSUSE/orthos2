@@ -2,7 +2,7 @@
 This module contains all Django frontend views. For convenience, they are all reexported.
 """
 
-from .ajax import annotation, powercycle, virtualization_delete, virtualization_list
+from .ajax import powercycle, virtualization_delete, virtualization_list
 from .ansible_results import (
     AnsibleResultListView,
     ansible_result_apply,
@@ -70,7 +70,6 @@ from .enclosures import (
 from .group import DeleteGroup, GroupDetailedEdit, GroupListView, NewGroup, group_detail
 from .machine import (
     BMCDetailedEdit,
-    DeleteAnnotation,
     DeleteBMC,
     DeleteNetworkInterface,
     DeleteRemotePower,
@@ -200,7 +199,6 @@ from .users import (
 )
 
 __all__ = [
-    "annotation",
     "powercycle",
     "virtualization_list",
     "virtualization_delete",
@@ -223,7 +221,6 @@ __all__ = [
     "NewBMC",
     "BMCDetailedEdit",
     "DeleteBMC",
-    "DeleteAnnotation",
     "MachineDetailedEdit",
     "serialconsole",
     "NewSerialConsole",

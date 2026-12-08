@@ -196,11 +196,6 @@ urlpatterns = [
         views.DeleteRemotePower.as_view(),
         name="delete_remotepower",
     ),
-    path(
-        "annotation/delete/<int:pk>/",
-        views.DeleteAnnotation.as_view(),
-        name="delete_annotation",
-    ),
     re_path(r"^machine/(?P<id>[0-9]+)/pci$", views.pci, name="pci"),
     re_path(
         r"^machine/(?P<id>[0-9]+)/installations$",
@@ -334,11 +329,6 @@ urlpatterns = [
         name="delete_token",
     ),
     re_path(r"^statistics$", views.statistics, name="statistics"),
-    re_path(
-        r"^ajax/machine/(?P<machine_id>[0-9]+)/annotation/add",
-        views.ajax.annotation,
-        name="ajax_annotation",
-    ),
     re_path(
         r"^ajax/machine/(?P<machine_id>[0-9]+)/powercycle$",
         views.ajax.powercycle,

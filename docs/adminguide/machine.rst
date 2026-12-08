@@ -266,7 +266,7 @@ Delete a machine
 ################
 
 There is no "Delete" button for a machine in the web frontend; a machine can currently only be deleted via the API
-(``DELETE`` command). All related sub-objects (network interfaces, BMC, serial console, remote power, annotations,
+(``DELETE`` command). All related sub-objects (network interfaces, BMC, serial console, remote power, journal entries,
 etc.) are deleted together with the machine. If the ``serialization.execute`` key is enabled (the default), a copy of
 each deleted machine object is stored in the form of a file beforehand. The format (JSON, Yaml) as well as the target
 directory can be set via the server configuration.
@@ -277,3 +277,22 @@ Further configuration information can be found in the :ref:`admin-guide` (``seri
 
     When running in production mode, make sure the target directory (``serialization.output.directory``) can be written
     by the webserver user.
+
+
+Journal
+=======
+
+Journal entries are a read-only copy of the NetBox journal of a machine. The daily NetBox fetch (``DailyNetboxFetch``)
+mirrors them into Orthos 2: entries are created, updated and removed to match NetBox. Only machines with a NetBox ID
+are synchronized. Local entries without a NetBox ID (legacy annotations) are left untouched until migrated.
+
+To upload the legacy annotations to NetBox, run once with a NetBox token that has write permission:
+
+.. code-block:: shell
+
+    export ORTHOS2_NETBOX_WRITE_TOKEN=<token>
+    python3 manage.py migrate_journal_to_netbox --dry-run
+    python3 manage.py migrate_journal_to_netbox
+
+Machines without a NetBox ID are skipped and listed. Add them to NetBox, set their NetBox ID in Orthos 2 and run the
+command again; it only uploads entries that are not in NetBox yet.

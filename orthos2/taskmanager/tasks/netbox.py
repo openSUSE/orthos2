@@ -4,13 +4,17 @@ This module contains all tasks that need to be performed together with NetBox.
 
 import datetime
 import logging
+from typing import Any, Dict, Optional
 
+from django.contrib.auth.models import User
 from django.core.exceptions import ObjectDoesNotExist
+from django.utils.dateparse import parse_datetime
 
 from orthos2.data.models import (
     BMC,
     DeviceType,
     Enclosure,
+    JournalEntry,
     Machine,
     Manufacturer,
     NetworkInterface,
@@ -18,6 +22,7 @@ from orthos2.data.models import (
 )
 from orthos2.data.models.netboxorthoscomparision import NetboxOrthosComparisionRun
 from orthos2.taskmanager.models import Task
+from orthos2.utils.netbox import Netbox, unwrap_custom_field_choice
 
 logger = logging.getLogger("tasks")
 
@@ -404,3 +409,96 @@ class NetboxCleanupComparisionResults(Task):
         NetboxOrthosComparisionRun.objects.filter(
             compare_timestamp__lt=datetime.datetime.now() - datetime.timedelta(days=14)
         ).delete()
+
+
+class NetboxFetchJournal(Task):
+    """
+    Mirror the NetBox journal entries of a single machine into Orthos 2.
+
+    NetBox is the source of truth: entries are created and updated locally, and local entries that
+    were removed in NetBox are deleted. Local entries without a NetBox ID have not been migrated to
+    NetBox yet (see ``migrate_journal_to_netbox``) and are never touched.
+    """
+
+    def __init__(self, machine_id: int) -> None:
+        """
+        Constructor to initialize the task.
+        """
+        self.machine_pk = machine_id
+
+    @staticmethod
+    def _reporter(
+        api: Netbox, remote: Dict[str, Any], cache: Dict[int, Optional[User]]
+    ) -> Optional[User]:
+        """
+        NetBox only returns the ID of the author, so resolve it to a NetBox username and then to the Orthos 2 user
+        of the same name. Authors without an Orthos 2 account are left empty.
+        """
+        created_by = remote.get("created_by")
+        if isinstance(created_by, dict):
+            created_by = created_by.get("id")
+        if not isinstance(created_by, int):
+            return None
+        if created_by not in cache:
+            username = api.fetch_username(created_by)
+            cache[created_by] = (
+                User.objects.filter(username=username).first() if username else None
+            )
+        return cache[created_by]
+
+    def execute(self) -> None:
+        """
+        Executes the task.
+        """
+        try:
+            machine = Machine.objects.get(pk=self.machine_pk)
+        except ObjectDoesNotExist as err:
+            raise ValueError("Requested machine doesn't exist!") from err
+        if not machine.netbox_id:
+            logger.info("Machine %s has no NetBox ID, skipping journal.", machine.fqdn)
+            return
+
+        logger.info("Fetching NetBox journal entries for %s.", machine.fqdn)
+        # An exception here aborts before any local change, so a NetBox outage never deletes data.
+        api = Netbox.get_instance()
+        remote_entries = api.fetch_journal_entries(
+            Netbox.journal_object_type(machine.system.virtual), machine.netbox_id
+        )
+
+        remote_ids = set()
+        reporters: Dict[int, Optional[User]] = {}
+        for remote in remote_entries:
+            remote_ids.add(remote["id"])
+            defaults: Dict[str, Any] = {
+                "machine": machine,
+                # NetBox 4.7+ returns choices as {"value": ..., "label": ...}
+                "kind": unwrap_custom_field_choice(remote.get("kind"))
+                or JournalEntry.KIND_INFO,
+                "text": remote.get("comments") or "",
+                "reporter": self._reporter(api, remote, reporters),
+            }
+            created = parse_datetime(remote.get("created") or "")
+            if created is not None:
+                defaults["created"] = created
+            JournalEntry.objects.update_or_create(
+                netbox_id=remote["id"], defaults=defaults
+            )
+
+        JournalEntry.objects.filter(machine=machine, netbox_id__isnull=False).exclude(
+            netbox_id__in=remote_ids
+        ).delete()
+
+
+class NetboxFetchAllJournals(Task):
+    """
+    Queue a journal pull for every machine that is linked to NetBox.
+    """
+
+    def execute(self) -> None:
+        """
+        Executes the task.
+        """
+        from orthos2.taskmanager.models import TaskManager
+
+        for machine in Machine.objects.exclude(netbox_id=0):
+            TaskManager.add(NetboxFetchJournal(machine.pk))

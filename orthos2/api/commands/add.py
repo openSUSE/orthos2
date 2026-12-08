@@ -14,7 +14,6 @@ from rest_framework.request import Request
 
 from orthos2.api.commands.base import BaseAPIView, get_machine
 from orthos2.api.forms import (
-    AnnotationAPIForm,
     ArchitectureAPIForm,
     BMCAPIForm,
     DailyTaskAPIForm,
@@ -43,7 +42,7 @@ from orthos2.api.serializers.misc import (
     Message,
     Serializer,
 )
-from orthos2.data.models import BMC, Annotation, Machine, RemotePower, SerialConsole
+from orthos2.data.models import BMC, Machine, RemotePower, SerialConsole
 from orthos2.data.models.networkinterface import NetworkInterface
 from orthos2.data.models.remotepowertype import RemotePowerType
 from orthos2.utils.misc import (
@@ -59,7 +58,6 @@ class Add:
     MACHINE = "machine"
     VIRTUALMACHINE = "virtualmachine"
     SERIALCONSOLE = "serialconsole"
-    ANNOTATION = "annotation"
     REMOTEPOWER = "remotepower"
     BMC = "bmc"
     REMOTEPOWERDEVICE = "remotepowerdevice"
@@ -79,7 +77,6 @@ class Add:
         MACHINE,
         VIRTUALMACHINE,
         SERIALCONSOLE,
-        ANNOTATION,
         REMOTEPOWER,
         BMC,
         REMOTEPOWERDEVICE,
@@ -113,8 +110,6 @@ class AddCommand(BaseAPIView):
         item - Specify the item which should be added. Items are:
 
                 machine                       : Add a machine (superusers only).
-                annotation <fqdn>             : Add an annotation to a specific
-                                                machine (no bugreports).
                 serialconsole <fqdn>          : Add a serial console to a specific
                                                 machine (superusers only).
                 remotepower <fqdn>            : Add a remote power to a specific
@@ -145,7 +140,6 @@ class AddCommand(BaseAPIView):
         ADD virtualmachine x86_64
         ADD serialconsole foo.domain.tld
         ADD remotepower foo.domain.tld
-        ADD annotation foo.domain.tld
         ADD bmc foo.domain.tld
         ADD manufacturer Dell
         ADD devicetype PowerEdge
@@ -211,16 +205,6 @@ class AddCommand(BaseAPIView):
                 "{}?fqdn={}".format(
                     reverse("api:serialconsole_add_get"), sub_arguments[0]
                 )
-            )
-
-        elif item == Add.ANNOTATION:
-            if len(sub_arguments) != 1:
-                return ErrorMessage(
-                    "Invalid number of arguments for 'annotation'!"
-                ).as_json
-
-            return redirect(
-                "{}?fqdn={}".format(reverse("api:annotation_add_get"), sub_arguments[0])
             )
 
         elif item == Add.REMOTEPOWER:
@@ -738,99 +722,6 @@ class AddSerialConsoleCommandPost(BaseAPIView):
             try:
                 serialconsole = SerialConsole(**form.cleaned_data)
                 serialconsole.save()
-            except Exception as e:
-                logger.exception(e)
-                return ErrorMessage("Something went wrong!").as_json
-
-            return Message("Ok.").as_json
-
-        return ErrorMessage("\n{}".format(format_cli_form_errors(form))).as_json
-
-
-class AddAnnotationCommandGet(BaseAPIView):
-
-    URL_POST = "/annotation/{fqdn}/add"
-
-    @staticmethod
-    def get_urls() -> List[URLPattern]:
-        return [
-            re_path(
-                r"^annotation/add",
-                AddAnnotationCommandGet.as_view(),
-                name="annotation_add_get",
-            ),
-        ]
-
-    def get(
-        self, request: Request, *args: Any, **kwargs: Any
-    ) -> Union[JsonResponse, HttpResponseRedirect]:
-        """Return form for adding an annotation."""
-        fqdn = request.GET.get("fqdn", "")
-        try:
-            result = get_machine(
-                fqdn, redirect_to="api:annotation_add_get", data=request.GET
-            )
-            if isinstance(result, Serializer):
-                return result.as_json
-            elif isinstance(result, HttpResponseRedirect):
-                return result
-            machine = result
-        except Exception as e:
-            return ErrorMessage(str(e)).as_json
-
-        if isinstance(request.user, AnonymousUser) or not request.auth:
-            return AuthRequiredSerializer().as_json
-
-        form = AnnotationAPIForm(machine=machine)
-
-        input = InputSerializer(
-            form.as_dict(), self.URL_POST.format(fqdn=machine.fqdn), form.get_order()
-        )
-        return input.as_json
-
-
-class AddAnnotationCommandPost(BaseAPIView):
-
-    URL_POST = "/annotation/{fqdn}/add"
-
-    @staticmethod
-    def get_urls() -> List[URLPattern]:
-        return [
-            re_path(
-                r"^annotation/(?P<fqdn>[a-z0-9\.-]+)/add$",
-                AddAnnotationCommandPost.as_view(),
-                name="annotation_add_post",
-            ),
-        ]
-
-    def post(
-        self, request: Request, fqdn: str, *args: Any, **kwargs: Any
-    ) -> Union[JsonResponse, HttpResponseRedirect]:
-        """Add annotation to machine."""
-        try:
-            result = get_machine(
-                fqdn, redirect_to="api:annotation_add_get", data=request.GET
-            )
-            if isinstance(result, Serializer):
-                return result.as_json
-            elif isinstance(result, HttpResponseRedirect):
-                return result
-            machine = result
-        except Exception as e:
-            return ErrorMessage(str(e)).as_json
-
-        data = json.loads(request.body.decode("utf-8"))["form"]
-        form = AnnotationAPIForm(data, machine=machine)
-
-        if form.is_valid():
-            try:
-                cleaned_data = form.cleaned_data
-                annotation = Annotation(  # type: ignore
-                    machine_id=machine.pk,
-                    reporter=request.user,
-                    text=cleaned_data["text"],
-                )
-                annotation.save()
             except Exception as e:
                 logger.exception(e)
                 return ErrorMessage("Something went wrong!").as_json

@@ -3,7 +3,6 @@
 from django.test import TestCase
 
 from orthos2.api.forms import (
-    AnnotationAPIForm,
     ArchitectureAPIForm,
     BMCAPIForm,
     DailyTaskAPIForm,
@@ -165,16 +164,6 @@ class SerialConsoleAPIFormTests(TestCase):
                 "kernel_device_num": "5",
             }
         )
-
-        # Assert
-        self.assertTrue(form.is_valid())
-
-
-class AnnotationAPIFormTests(TestCase):
-    def test_form(self) -> None:
-        """Test the annotation creation API form"""
-        # Arrange & Act
-        form = AnnotationAPIForm({"text": "example text with lorem ipsum"})
 
         # Assert
         self.assertTrue(form.is_valid())

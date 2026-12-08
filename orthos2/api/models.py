@@ -10,12 +10,12 @@ from django.db.models.functions import Length
 
 from orthos2.api.lookups import NotEqual
 from orthos2.data.models import (
-    Annotation,
     Architecture,
     DeviceType,
     Domain,
     Enclosure,
     Installation,
+    JournalEntry,
     Machine,
     Manufacturer,
     NetworkInterface,
@@ -333,24 +333,24 @@ class QueryField:
             related_name="device_type",
             verbose_name="Device Type description",
         ),
-        # Annotation
-        "annotation_text": QueryFieldMappingItem(
-            field=Annotation._meta.get_field("text"),  # type: ignore
-            related_name="annotations",
-            verbose_name="Annotation",
+        # Journal
+        "journal_text": QueryFieldMappingItem(
+            field=JournalEntry._meta.get_field("text"),  # type: ignore
+            related_name="journal_entries",
+            verbose_name="Journal",
         ),
-        "annotation_reporter": QueryFieldMappingItem(
-            field=Annotation._meta.get_field("reporter"),  # type: ignore
-            related_name="annotations",
+        "journal_reporter": QueryFieldMappingItem(
+            field=JournalEntry._meta.get_field("reporter"),  # type: ignore
+            related_name="journal_entries",
             verbose_name="Reporter",
             pre=lambda x: (
                 HelperFunctions.username_to_id(x) if isinstance(x, str) else x
             ),
             post=lambda x: User.objects.get(pk=x).username,  # type: ignore
         ),
-        "annotation_created": QueryFieldMappingItem(
-            field=Annotation._meta.get_field("created"),  # type: ignore
-            related_name="annotations",
+        "journal_created": QueryFieldMappingItem(
+            field=JournalEntry._meta.get_field("created"),  # type: ignore
+            related_name="journal_entries",
             verbose_name="Created",
         ),
     }

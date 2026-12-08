@@ -1,0 +1,41 @@
+{% load filters %}
+{% load static %}
+<div class="title">
+  <h5>Journal</h5>
+  Read-only copy of the NetBox journal. Add entries in NetBox.
+</div>
+
+<div class="table table-striped small scrolltablecontainer overflow-auto">
+  <table class="">
+    <tbody>
+      {% for entry in machine.journal_entries.all %}
+        <tr>
+          <td>
+            {% if entry.kind != "info" %}
+              <span
+                class="badge text-bg-{{ entry.kind }}"
+                >{{ entry.get_kind_display }}</span
+              >
+            {% endif %}
+            {{ entry.text|urlizetrunc:100 }}
+            <small>
+              ({{ entry.reporter|default:"unknown" }}
+              {{ entry.created|date:"SHORT_DATE_FORMAT" }}{% if entry.netbox_id %}, NetBox
+              #{{ entry.netbox_id }}{% else %}, not yet in NetBox{% endif %})
+            </small>
+          </td>
+        </tr>
+      {% empty %}
+        <tr>
+          <td>
+            <small
+              >No journal entries.{% if not machine.netbox_id %} This machine
+              is not linked to NetBox, so its journal cannot be synced. Add it
+              to NetBox and set its NetBox ID.{% endif %}</small
+            >
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

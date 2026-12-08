@@ -479,25 +479,6 @@ class DeleteSerialConsoleAPIForm(forms.Form, BaseAPIForm):
         ]
 
 
-class AnnotationAPIForm(forms.Form, BaseAPIForm):
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        machine = kwargs.pop("machine", None)
-        self.machine = machine
-
-        super(AnnotationAPIForm, self).__init__(*args, **kwargs)
-
-    text = forms.CharField(
-        label="Text",
-        max_length=1024,
-    )
-
-    def get_order(self) -> List[str]:
-        """Return input order."""
-        return [
-            "text",
-        ]
-
-
 class BMCAPIForm(forms.Form, BaseAPIForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         machine = kwargs.pop("machine", None)

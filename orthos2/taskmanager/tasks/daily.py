@@ -90,6 +90,7 @@ class DailyNetboxFetch(Task):
         TaskManager.add(tasks.NetboxFetchNetworkInterface())
         TaskManager.add(tasks.NetboxFetchBMC())
         TaskManager.add(tasks.NetboxFetchRemotePowerDevice())
+        TaskManager.add(tasks.NetboxFetchAllJournals())
 
 
 class DailyManufacturerDeviceTypeCleanup(Task):

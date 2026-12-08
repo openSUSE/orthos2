@@ -144,6 +144,66 @@ class Netbox(REST):
             cls.__object = Netbox(settings.NETBOX_URL, settings.NETBOX_TOKEN)
         return cls.__object
 
+    @staticmethod
+    def journal_object_type(virtual: bool) -> str:
+        """
+        NetBox content type a journal entry of a machine is attached to.
+
+        :param virtual: Whether the machine is a virtual machine (NetBox VM) or a device.
+        """
+        return "virtualization.virtualmachine" if virtual else "dcim.device"
+
+    def fetch_journal_entries(
+        self, object_type: str, object_id: int
+    ) -> List[Dict[str, Any]]:
+        """
+        Fetch all journal entries of a single NetBox object.
+
+        :param object_type: NetBox content type, e.g. ``dcim.device``.
+        :param object_id: NetBox ID of the object.
+        """
+        url: Optional[str] = (
+            f"{self.base_url}/extras/journal-entries/"
+            f"?assigned_object_type={object_type}&assigned_object_id={object_id}&limit=100"
+        )
+        results: List[Dict[str, Any]] = []
+        while url:
+            data = self.fetcher(url)
+            results.extend(data["results"])
+            url = data["next"]
+        return results
+
+    def fetch_username(self, user_id: int) -> Optional[str]:
+        """
+        Resolve a NetBox user ID (as found in ``created_by`` of a journal entry) to the username.
+
+        :returns: None if the user cannot be read, e.g. because it was deleted or the token lacks permission.
+        """
+        try:
+            data = self.fetcher(f"{self.base_url}/users/users/{user_id}/")
+        except requests.RequestException:
+            logger.info("Could not resolve NetBox user %s.", user_id)
+            return None
+        username = data.get("username")
+        return username if isinstance(username, str) else None
+
+    def create_journal_entry(
+        self, object_type: str, object_id: int, comments: str, kind: str = "info"
+    ) -> Dict[str, Any]:
+        """
+        Create a journal entry on a NetBox object. Requires a write-enabled token.
+
+        :returns: The created NetBox journal entry.
+        """
+        url = f"{self.base_url}/extras/journal-entries/"
+        data = {
+            "assigned_object_type": object_type,
+            "assigned_object_id": object_id,
+            "kind": kind,
+            "comments": comments,
+        }
+        return self.uploader(data, url)
+
     def fetch_device_roles(self) -> List[Dict[str, Any]]:
         url = f"{self.base_url}/dcim/device-roles/"
         logger.debug(f"Fetching device roles from {url}")

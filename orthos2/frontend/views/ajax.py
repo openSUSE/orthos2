@@ -1,41 +1,15 @@
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List
+from typing import List
 
 from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, JsonResponse
-from django.template.defaultfilters import urlize
 from django.views.decorators.http import require_POST
 
-from orthos2.data.models import Annotation, Machine, RemotePower
+from orthos2.data.models import Machine, RemotePower
 from orthos2.frontend.decorators import check_permissions
 from orthos2.frontend.templatetags.tags import vm_record
 
-if TYPE_CHECKING:
-    from orthos2.types import AuthenticatedHttpRequest
-
 logger = logging.getLogger("views")
-
-
-@login_required
-def annotation(request: "AuthenticatedHttpRequest", machine_id: int) -> JsonResponse:
-    text = request.GET.get("text", "")
-
-    target_annotation = Annotation.objects.create(
-        machine_id=machine_id,
-        reporter=request.user,
-        text=text,
-    )
-
-    data: Dict[str, Any] = {
-        "text": urlize(target_annotation.text),
-        "reporter": (
-            target_annotation.reporter.username  # type: ignore
-            if target_annotation.reporter
-            else ""
-        ),
-        "date": "{:%Y-%m-%d}".format(target_annotation.created),
-    }
-    return JsonResponse(data)
 
 
 @login_required

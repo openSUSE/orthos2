@@ -64,7 +64,7 @@ You can:
 - Install the machines you need with SLES, SLED, openSUSE Leap and openSUSE tumbleweed,...
 - Perform various machine checks
 - Get information about machines and test their accessibility
-- Add annotations for each machine (Machine Features, Glitches, Hardware Upgrades, Bios Updates, etc.)
+- Read the NetBox journal of each machine (Machine Features, Glitches, Hardware Upgrades, Bios Updates, etc.)
 - Report Problems for each machine
 - Get an overview of the reservation history
 
