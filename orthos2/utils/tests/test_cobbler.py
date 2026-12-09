@@ -1,4 +1,5 @@
 import logging
+import xmlrpc.client
 from typing import Any, List
 from unittest import mock
 
@@ -672,10 +673,19 @@ class CobblerMethodTests(TestCase):
         server = cobbler.CobblerServer(domain)
 
         # Act
-        machines = server.get_machines()
+        with (
+            mock.patch.object(server, "is_running", return_value=True),
+            mock.patch.object(
+                server._xmlrpc_server,  # type: ignore
+                "get_item_names",
+                return_value=["a.orthos2.test", "b.orthos2.test"],
+            ) as mock_item_names,
+        ):
+            machines = server.get_machines()
 
         # Assert
-        self.assertEqual(machines, [])
+        mock_item_names.assert_called_once_with("system")
+        self.assertEqual(machines, ["a.orthos2.test", "b.orthos2.test"])
 
     def test_cobbler_powerswitch_uses_system_uid(self) -> None:
         """
@@ -721,3 +731,264 @@ class CobblerMethodTests(TestCase):
             {"systems": ["system-uid"], "power": "reboot"}, server._token
         )
         self.assertEqual(result, "event log")
+
+    def _hermetic_server(self) -> cobbler.CobblerServer:
+        """
+        Create a CobblerServer that skips the real login and has a mocked XML-RPC proxy.
+        """
+        domain = Domain.objects.get(name="orthos2.test")
+        domain.cobbler_server = Machine.objects.get(fqdn="cobbler.orthos2.test")
+        server = cobbler.CobblerServer(domain)
+        server._token = "token"
+        server._xmlrpc_server = mock.MagicMock()  # type: ignore
+        return server
+
+    def test_cobbler_powerswitch_unknown_system(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        server._xmlrpc_server.get_system_handle.side_effect = xmlrpc.client.Fault(  # type: ignore
+            1, "unknown system"
+        )
+
+        # Act & Assert
+        with mock.patch.object(server, "is_running", return_value=True):
+            with self.assertRaises(cobbler.CobblerException):
+                server.powerswitch(testsys, "reboot")
+        server._xmlrpc_server.background_power_system.assert_not_called()  # type: ignore
+
+    def test_cobbler_powerswitch_not_running(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+
+        # Act & Assert
+        with mock.patch.object(server, "is_running", return_value=False):
+            with self.assertRaises(cobbler.CobblerException):
+                server.powerswitch(testsys, "reboot")
+
+    def test_cobbler_get_profile_uid(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+        server._xmlrpc_server.get_profile_handle.return_value = "profile-uid"  # type: ignore
+
+        # Act
+        result = server._get_profile_uid("x86_64:sles")  # type: ignore
+
+        # Assert
+        self.assertEqual(result, "profile-uid")
+        server._xmlrpc_server.get_profile_handle.assert_called_once_with(  # type: ignore
+            "x86_64:sles"
+        )
+
+    def test_cobbler_get_profile_uid_wrong_type(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+        server._xmlrpc_server.get_profile_handle.return_value = False  # type: ignore
+
+        # Act & Assert
+        with self.assertRaises(TypeError):
+            server._get_profile_uid("x86_64:sles")  # type: ignore
+
+    def test_cobbler_setup_with_profile(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        proxy = server._xmlrpc_server
+        proxy.get_system_handle.return_value = "system-uid"  # type: ignore
+        proxy.get_profile_handle.return_value = "profile-uid"  # type: ignore
+
+        # Act
+        server.setup(testsys, "sles")
+
+        # Assert
+        proxy.get_profile_handle.assert_called_once_with(  # type: ignore
+            f"{testsys.architecture}:sles"
+        )
+        proxy.modify_system.assert_any_call(  # type: ignore
+            "system-uid", ["profile"], "profile-uid", "token"
+        )
+        proxy.modify_system.assert_any_call(  # type: ignore
+            "system-uid", ["netboot_enabled"], True, "token"
+        )
+        proxy.save_system.assert_called_once_with(  # type: ignore
+            "system-uid", True, True, "bypass", "token"
+        )
+
+    def test_cobbler_setup_without_profile(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        proxy = server._xmlrpc_server
+        proxy.get_system_handle.return_value = "system-uid"  # type: ignore
+
+        # Act
+        server.setup(testsys, "")
+
+        # Assert
+        proxy.get_profile_handle.assert_not_called()  # type: ignore
+        proxy.modify_system.assert_called_once_with(  # type: ignore
+            "system-uid", ["netboot_enabled"], True, "token"
+        )
+        proxy.save_system.assert_called_once_with(  # type: ignore
+            "system-uid", True, True, "bypass", "token"
+        )
+
+    def test_cobbler_login_sets_token(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+        server._token = ""
+        server._xmlrpc_server.login.return_value = "new-token"  # type: ignore
+
+        # Act
+        server._login()  # type: ignore
+
+        # Assert
+        self.assertEqual(server._token, "new-token")
+        server._xmlrpc_server.login.assert_called_once_with(  # type: ignore
+            server._domain.cobbler_server_username,  # type: ignore
+            server._domain.cobbler_server_password,  # type: ignore
+        )
+
+    def test_cobbler_login_wrong_type(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+        server._token = ""
+        server._xmlrpc_server.login.return_value = 42  # type: ignore
+
+        # Act & Assert
+        with self.assertRaises(TypeError):
+            server._login()  # type: ignore
+        self.assertEqual(server._token, "")
+
+    def test_cobbler_login_errors_keep_token_empty(self) -> None:
+        """
+        Current behaviour: login errors are logged and swallowed, the token stays empty.
+        """
+        for error in (xmlrpc.client.Fault(1, "denied"), OSError("unreachable")):
+            with self.subTest(error=type(error).__name__):
+                # Arrange
+                server = self._hermetic_server()
+                server._token = ""
+                server._xmlrpc_server.login.side_effect = error  # type: ignore
+
+                # Act
+                server._login()  # type: ignore
+
+                # Assert
+                self.assertEqual(server._token, "")
+
+    def test_cobbler_login_required_logs_in_without_token(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+        server._token = ""
+        server._xmlrpc_server.token_check.return_value = False  # type: ignore
+        server._xmlrpc_server.has_item.return_value = True  # type: ignore
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+
+        # Act
+        with mock.patch.object(server, "_login") as mock_login:
+            server.machine_deployed(testsys)
+
+        # Assert
+        mock_login.assert_called_once_with()
+
+    def test_cobbler_login_required_skips_login_with_token(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+        server._xmlrpc_server.has_item.return_value = True  # type: ignore
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+
+        # Act
+        with mock.patch.object(server, "_login") as mock_login:
+            server.machine_deployed(testsys)
+
+        # Assert
+        mock_login.assert_not_called()
+
+    def test_cobbler_get_task_status(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+        server._xmlrpc_server.get_task_status.return_value = [  # type: ignore
+            "name",
+            1.0,
+            "running",
+            [],
+        ]
+
+        # Act
+        status = server._CobblerServer__get_task_status("event-1")  # type: ignore
+
+        # Assert
+        self.assertEqual(status, "running")
+        server._xmlrpc_server.get_task_status.assert_called_once_with("event-1")  # type: ignore
+
+    def test_cobbler_get_task_status_wrong_types(self) -> None:
+        for value in ("running", ["name", 1.0, 3, []]):
+            with self.subTest(value=value):
+                # Arrange
+                server = self._hermetic_server()
+                server._xmlrpc_server.get_task_status.return_value = value  # type: ignore
+
+                # Act & Assert
+                with self.assertRaises(TypeError):
+                    server._CobblerServer__get_task_status("event-1")  # type: ignore
+
+    def _powerswitch(self, server: cobbler.CobblerServer, statuses: List[Any]) -> Any:
+        """
+        Run powerswitch with a sequence of task statuses and return (result, sleep mock).
+        """
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        proxy = server._xmlrpc_server
+        proxy.get_system_handle.return_value = "system-uid"  # type: ignore
+        proxy.background_power_system.return_value = "event-1"  # type: ignore
+        proxy.get_task_status.side_effect = [["", 0.0, st, []] for st in statuses]  # type: ignore
+        proxy.get_event_log.return_value = "event log"  # type: ignore
+        with (
+            mock.patch.object(server, "is_running", return_value=True),
+            mock.patch("orthos2.utils.cobbler.time.sleep") as mock_sleep,
+        ):
+            result = server.powerswitch(testsys, "reboot")
+        return result, mock_sleep
+
+    def test_cobbler_powerswitch_waits_for_running_task(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+
+        # Act
+        result, mock_sleep = self._powerswitch(
+            server, ["running", "running", "complete"]
+        )
+
+        # Assert
+        self.assertEqual(result, "event log")
+        self.assertEqual(mock_sleep.call_count, 2)
+        server._xmlrpc_server.get_event_log.assert_called_once_with("event-1")  # type: ignore
+
+    def test_cobbler_powerswitch_gives_up_after_max_tries(self) -> None:
+        """
+        Current behaviour: after 30 polls the partial event log is returned without an error.
+        """
+        # Arrange
+        server = self._hermetic_server()
+
+        # Act
+        result, mock_sleep = self._powerswitch(server, ["running"] * 31)
+
+        # Assert
+        self.assertEqual(result, "event log")
+        self.assertEqual(mock_sleep.call_count, 30)
+
+    def test_cobbler_powerswitch_task_fault(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        proxy = server._xmlrpc_server
+        proxy.get_system_handle.return_value = "system-uid"  # type: ignore
+        proxy.background_power_system.return_value = "event-1"  # type: ignore
+        proxy.get_task_status.side_effect = xmlrpc.client.Fault(1, "no event")  # type: ignore
+
+        # Act & Assert
+        with mock.patch.object(server, "is_running", return_value=True):
+            with self.assertRaises(cobbler.CobblerException):
+                server.powerswitch(testsys, "reboot")

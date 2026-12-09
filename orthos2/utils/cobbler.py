@@ -917,8 +917,8 @@ class CobblerServer:
         logger.info(
             "setup called for %s with %s on cobbler server %s ",
             machine.fqdn,
-            self._cobbler_server.fqdn,
             choice,
+            self._cobbler_server.fqdn,
         )
         object_id = self._xmlrpc_server.get_system_handle(machine.fqdn)
         if choice:
