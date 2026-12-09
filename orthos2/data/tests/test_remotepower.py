@@ -1,3 +1,5 @@
+from unittest import mock
+
 from django.test import TestCase
 
 from orthos2.data.models import (
@@ -53,3 +55,47 @@ class RemotePowerSaveTests(TestCase):
 
         remote_power.refresh_from_db()
         self.assertEqual(remote_power.fence_agent, self.fence_agent)
+
+
+class RemotePowerPerformTests(TestCase):
+    """
+    Cobbler's background power task never fails itself; it only logs
+    "failed to execute power task on ..." to the event log. on/off/reboot
+    must therefore inspect the log instead of reporting success blindly.
+    """
+
+    FAILED_LOG = "failed to execute power task on system-uid, exception: boom"
+
+    def test_power_actions_raise_on_failed_task(self) -> None:
+        remote_power = RemotePower()
+        for method, action in (
+            (remote_power.power_on, "on"),
+            (remote_power.power_off, "off"),
+            (remote_power.reboot, "reboot"),
+        ):
+            with self.subTest(action=action):
+                with mock.patch.object(
+                    remote_power, "_perform", return_value=self.FAILED_LOG
+                ):
+                    with self.assertRaises(RuntimeError) as ctx:
+                        method()
+                # The backend event log must not leak into the user-facing message.
+                self.assertNotIn("boom", str(ctx.exception))
+                self.assertNotIn("system-uid", str(ctx.exception))
+
+    def test_power_actions_succeed_on_clean_log(self) -> None:
+        remote_power = RemotePower()
+        with mock.patch.object(
+            remote_power, "_perform", return_value="task started"
+        ) as mock_perform:
+            remote_power.power_on()
+            remote_power.power_off()
+            remote_power.reboot()
+        self.assertEqual(
+            [c.args[0] for c in mock_perform.call_args_list], ["on", "off", "reboot"]
+        )
+
+    def test_get_status_unknown_on_failed_task(self) -> None:
+        remote_power = RemotePower()
+        with mock.patch.object(remote_power, "_perform", return_value=self.FAILED_LOG):
+            self.assertEqual(remote_power.get_status(), RemotePower.Status.UNKNOWN)

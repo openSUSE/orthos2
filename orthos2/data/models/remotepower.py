@@ -14,6 +14,8 @@ if TYPE_CHECKING:
         OptionalRemotePowerTypeForeignKey,
     )
 
+logger = logging.getLogger("models")
+
 
 class RemotePower(models.Model):
     class Action:
@@ -209,17 +211,41 @@ class RemotePower(models.Model):
             return None
         return self.fence_agent.device
 
+    FAILED_TASK_MARKER = "failed to execute power task on"
+
+    def _perform_checked(self, action: str) -> None:
+        """
+        Perform a power action and fail if Cobbler reports that the power task failed.
+
+        Cobbler's background power task doesn't fail itself, it only writes the error to its event log.
+
+        :param action: The action to perform.
+        :raises RuntimeError: If the event log reports a failed power task.
+        """
+        result = self._perform(action)
+        if self.FAILED_TASK_MARKER in result.lower():
+            # The event log is backend output and may contain credentials, so it is neither put into
+            # the exception message nor logged. Operators can look it up on the Cobbler server.
+            logger.warning(
+                "Power action '%s' failed on the Cobbler server for machine %s",
+                action,
+                self.machine.fqdn if self.machine_id else "<unknown>",
+            )
+            raise RuntimeError(
+                "Power action '%s' failed on the Cobbler server" % action
+            )
+
     def power_on(self) -> None:
         """Power on the machine."""
-        self._perform("on")
+        self._perform_checked("on")
 
     def power_off(self) -> None:
         """Power off the machine."""
-        self._perform("off")
+        self._perform_checked("off")
 
     def reboot(self) -> None:
         """Reboot the machine."""
-        self._perform("reboot")
+        self._perform_checked("reboot")
 
     def get_status(self) -> int:
         """Return the current power status."""
@@ -227,7 +253,7 @@ class RemotePower(models.Model):
         if not result:
             raise RuntimeError("recieved no result from _perform('status')")
 
-        if result.lower().find("failed to execute power task on") > -1:
+        if self.FAILED_TASK_MARKER in result.lower():
             status = self.Status.UNKNOWN
         elif result.lower().find("status: off") > -1:
             status = self.Status.OFF
