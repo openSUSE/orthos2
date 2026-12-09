@@ -941,13 +941,19 @@ class CobblerServer:
             )
 
         logger.debug("powerswitching of %s called with action %s", machine.fqdn, action)
-        background_power_options = {"systems": [machine.fqdn], "power": action}
-        task_id = self._xmlrpc_server.background_power_system(
-            background_power_options, self._token
-        )
-        if not isinstance(task_id, str):
-            raise TypeError("Background power system returned incorrect data type")
         try:
+            # Cobbler >=4.0.0 identifies systems by uid, not by name.
+            system_handle = self._xmlrpc_server.get_system_handle(machine.fqdn)
+            if not isinstance(system_handle, str):
+                raise TypeError(
+                    "Cobbler Server returned incorrect data type for system uid"
+                )
+            background_power_options = {"systems": [system_handle], "power": action}
+            task_id = self._xmlrpc_server.background_power_system(
+                background_power_options, self._token
+            )
+            if not isinstance(task_id, str):
+                raise TypeError("Background power system returned incorrect data type")
             max_tries = 30
             tries = 0
             # Below code cannot be type checked since we don't want to save the data to a

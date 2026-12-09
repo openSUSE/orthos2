@@ -676,3 +676,48 @@ class CobblerMethodTests(TestCase):
 
         # Assert
         self.assertEqual(machines, [])
+
+    def test_cobbler_powerswitch_uses_system_uid(self) -> None:
+        """
+        Cobbler >=4.0.0 identifies systems by uid, so powerswitch must pass the uid handle to
+        background_power_system() and not the FQDN.
+        """
+        # Arrange
+        domain = Domain.objects.get(name="orthos2.test")
+        domain.cobbler_server = Machine.objects.get(fqdn="cobbler.orthos2.test")
+        server = cobbler.CobblerServer(domain)
+        server._token = "token"  # skip the real login, the test is hermetic
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+
+        # Act
+        with (
+            mock.patch.object(server, "is_running", return_value=True),
+            mock.patch.object(
+                server._xmlrpc_server,  # type: ignore
+                "get_system_handle",
+                return_value="system-uid",
+            ) as mock_system_handle,
+            mock.patch.object(
+                server._xmlrpc_server,  # type: ignore
+                "background_power_system",
+                return_value="task-id",
+            ) as mock_power,
+            mock.patch.object(
+                server._xmlrpc_server,  # type: ignore
+                "get_task_status",
+                return_value=["", "", "complete"],
+            ),
+            mock.patch.object(
+                server._xmlrpc_server,  # type: ignore
+                "get_event_log",
+                return_value="event log",
+            ),
+        ):
+            result = server.powerswitch(testsys, "reboot")
+
+        # Assert
+        mock_system_handle.assert_called_once_with(testsys.fqdn)
+        mock_power.assert_called_once_with(
+            {"systems": ["system-uid"], "power": "reboot"}, server._token
+        )
+        self.assertEqual(result, "event log")
