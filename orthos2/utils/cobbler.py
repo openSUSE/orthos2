@@ -954,6 +954,14 @@ class CobblerServer:
             )
             if not isinstance(task_id, str):
                 raise TypeError("Background power system returned incorrect data type")
+            # The event ID is informational and lets operators find the task on the Cobbler server.
+            logger.info(
+                "Power action %s for %s started as Cobbler event %s on %s",
+                action,
+                machine.fqdn,
+                task_id,
+                self._cobbler_server.fqdn,
+            )
             max_tries = 30
             tries = 0
             # Below code cannot be type checked since we don't want to save the data to a

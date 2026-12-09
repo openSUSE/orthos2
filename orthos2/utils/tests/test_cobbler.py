@@ -992,3 +992,32 @@ class CobblerMethodTests(TestCase):
         with mock.patch.object(server, "is_running", return_value=True):
             with self.assertRaises(cobbler.CobblerException):
                 server.powerswitch(testsys, "reboot")
+
+    def test_cobbler_powerswitch_logs_event_id(self) -> None:
+        """
+        The Cobbler event ID is informational and lets operators find the task on the Cobbler server.
+        """
+        # Arrange: the module disables logging globally, enable it for this test only.
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, logging.CRITICAL)
+        server = self._hermetic_server()
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        proxy = server._xmlrpc_server
+        proxy.get_system_handle.return_value = "system-uid"  # type: ignore
+        proxy.background_power_system.return_value = "event-123"  # type: ignore
+        proxy.get_task_status.return_value = ["", "", "complete"]  # type: ignore
+        proxy.get_event_log.return_value = "event log"  # type: ignore
+
+        # Act
+        with (
+            mock.patch.object(server, "is_running", return_value=True),
+            self.assertLogs("utils", level="INFO") as logs,
+        ):
+            server.powerswitch(testsys, "reboot")
+
+        # Assert
+        event_lines = [r for r in logs.records if "event-123" in r.getMessage()]
+        self.assertEqual(len(event_lines), 1)
+        self.assertEqual(event_lines[0].levelno, logging.INFO)
+        self.assertIn(testsys.fqdn, event_lines[0].getMessage())
+        self.assertNotIn("event log", event_lines[0].getMessage())
