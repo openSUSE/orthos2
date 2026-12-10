@@ -2,16 +2,16 @@ from typing import TYPE_CHECKING, Any, Dict, List
 
 from rest_framework import serializers
 
-from orthos2.api.serializers.annotation import AnnotationSerializer
 from orthos2.api.serializers.bmc import BMCSerializer
 from orthos2.api.serializers.installation import InstallationSerializer
+from orthos2.api.serializers.journalentry import JournalEntrySerializer
 from orthos2.api.serializers.networkinterface import NetworkInterfaceSerializer
 from orthos2.data.models import Machine
 
 if TYPE_CHECKING:
-    from orthos2.data.models.annotation import Annotation
     from orthos2.data.models.bmc import BMC
     from orthos2.data.models.installation import Installation
+    from orthos2.data.models.journalentry import JournalEntry
     from orthos2.data.models.networkinterface import NetworkInterface
 
 
@@ -39,8 +39,8 @@ class InstallationListingField(InstallationSerializer):
         return result
 
 
-class AnnotationListingField(AnnotationSerializer):
-    def to_representation(self, instance: "Annotation") -> Dict[str, Dict[str, Any]]:
+class JournalEntryListingField(JournalEntrySerializer):
+    def to_representation(self, instance: "JournalEntry") -> Dict[str, Dict[str, Any]]:
         result: Dict[str, Dict[str, Any]] = {}
 
         for name, field in self.fields.items():  # type: ignore
@@ -83,7 +83,7 @@ class MachineSerializer(serializers.ModelSerializer[Machine]):
 
     installations = InstallationListingField(many=True)
 
-    annotations = AnnotationListingField(many=True)
+    journal_entries = JournalEntryListingField(many=True)
 
     status_ipv4 = serializers.SerializerMethodField()
     status_ipv6 = serializers.SerializerMethodField()
@@ -111,7 +111,7 @@ class MachineSerializer(serializers.ModelSerializer[Machine]):
             "architecture",
             "networkinterfaces",
             "installations",
-            "annotations",
+            "journal_entries",
             "status_ipv6",
             "status_ipv4",
             "status_ssh",

@@ -56,8 +56,8 @@ from orthos2.utils.netbox import Netbox, unwrap_custom_field_choice
 if TYPE_CHECKING:
     from django.db.models.fields.related_descriptors import RelatedManager
 
-    from orthos2.data.models.annotation import Annotation
     from orthos2.data.models.installation import Installation
+    from orthos2.data.models.journalentry import JournalEntry
     from orthos2.data.models.remotepower import RemotePower
     from orthos2.data.models.reservationhistory import ReservationHistory
     from orthos2.data.models.serialconsole import SerialConsole
@@ -628,7 +628,7 @@ class Machine(models.Model):
     bmc: "BMC"
     installations: "Installation"
     serialconsole: "SerialConsole"
-    annotations: "RelatedManager[Annotation]"
+    journal_entries: "RelatedManager[JournalEntry]"
     reservationhistory_set: "RelatedManager[ReservationHistory]"
     netboxorthoscomparisionruns: "RelatedManager[NetboxOrthosComparisionRun]"
 
@@ -1721,7 +1721,7 @@ class Machine(models.Model):
             self.networkinterfaces.all(),
             [self.remotepower] if self.has_remotepower() else None,
             [self.serialconsole] if self.has_serialconsole() else None,
-            self.annotations.all(),
+            self.journal_entries.all(),
             self.reservationhistory_set.all(),
         ]
 

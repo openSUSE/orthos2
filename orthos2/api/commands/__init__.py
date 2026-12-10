@@ -1,6 +1,4 @@
 from orthos2.api.commands.add import (
-    AddAnnotationCommandGet,
-    AddAnnotationCommandPost,
     AddArchitectureCommand,
     AddBMCCommandGet,
     AddBMCCommandPost,
@@ -32,7 +30,6 @@ from orthos2.api.commands.dailytask import (
     SwitchDailyTaskCommand,
 )
 from orthos2.api.commands.delete import (
-    DeleteAnnotationCommand,
     DeleteArchitectureCommand,
     DeleteBMCCommand,
     DeleteCommand,
@@ -132,8 +129,6 @@ __all__ = [
     "AddMachineCommand",
     "AddSerialConsoleCommandGet",
     "AddSerialConsoleCommandPost",
-    "AddAnnotationCommandGet",
-    "AddAnnotationCommandPost",
     "AddRemotePowerCommandPost",
     "AddRemotePowerCommandGet",
     "DeleteCommand",
@@ -194,7 +189,6 @@ __all__ = [
     "EditRemotePowerCommandPost",
     "DeleteBMCCommand",
     "EditBMCCommand",
-    "DeleteAnnotationCommand",
     "EditMachineCommandGet",
     "EditMachineCommandPost",
 ]

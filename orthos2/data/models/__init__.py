@@ -1,4 +1,3 @@
-from .annotation import Annotation
 from .ansible import AnsibleScanResult
 from .architecture import Architecture
 from .bmc import BMC
@@ -6,6 +5,7 @@ from .devicetype import DeviceType
 from .domain import Domain, DomainAdmin, validate_domain_ending
 from .enclosure import Enclosure
 from .installation import Installation
+from .journalentry import JournalEntry
 from .machine import (
     Machine,
     RootManager,
@@ -31,7 +31,6 @@ from .system import System
 
 __all__ = [
     "AnsibleScanResult",
-    "Annotation",
     "Architecture",
     "BMC",
     "DeviceType",
@@ -40,6 +39,7 @@ __all__ = [
     "validate_domain_ending",
     "Enclosure",
     "Installation",
+    "JournalEntry",
     "Machine",
     "RootManager",
     "SearchManager",

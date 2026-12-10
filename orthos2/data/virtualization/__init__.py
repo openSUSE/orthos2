@@ -69,8 +69,6 @@ class VirtualizationAPI:
         Method returns a new `Machine` object and calls the subclass to actually create the virtual
         machine physically.
         """
-        from django.contrib.auth.models import User
-
         from orthos2.data.models import (
             Architecture,
             Machine,
@@ -111,12 +109,6 @@ class VirtualizationAPI:
                 raise Exception("Bug: SerialConsoleType not found")
             vm.serialconsole = SerialConsole(stype=stype, baud_rate=115200)
             vm.serialconsole.save()
-
-        if vm.vnc["enabled"]:
-            vm.annotations.create(
-                text=f"VNC enabled: {self.host.fqdn}:{vm.vnc['port']}",
-                reporter=User.objects.get(username="admin"),
-            )
 
         return vm
 

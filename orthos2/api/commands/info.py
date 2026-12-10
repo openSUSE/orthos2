@@ -169,7 +169,7 @@ Example:
                         "primary",
                     ],
                 ],
-                ["annotations", ["text", "reporter", "created"]],
+                ["journal_entries", ["kind", "text", "reporter", "created"]],
             ]
 
             response["header"] = {"type": "INFO", "order": order}

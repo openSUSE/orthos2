@@ -4,7 +4,7 @@ Machine Page
 
 Each machine (machine object) has its own page here you have the possibility to get more detailed information about the
 machine, to request the status of a machine, to have machines scanned, to install the machine with a new OS, to open
-error tickets and to write annotations to the machines.
+error tickets and to read the journal of the machines.
 
 .. image:: ../img/userguide/05_machine_page_user.png
   :alt: Orthos2 Machine Overview Page (regular user)
@@ -22,7 +22,7 @@ Tabs
   :alt: Orthos2 Machine Details Tabs (administrator)
 
 - Overview: The most important information about a machine, information about the status, possibility to scan the
-  machine, to reinstall, to report errors and to write annotations.
+  machine, to reinstall, to report errors and to read the journal.
 - CPU, Network, Serial Console, Remote Power, Installations, PCI, USB, SCSI, Miscellaneous and Reservation History:
   Detailed information on the respective subitem.
 - Virtualization: Shown for dedicated VM hosts with a virtualization API configured; lists the host's VM guests.
@@ -42,13 +42,15 @@ Status
 
 The scan behaviour of Orthos can be defined by an administrator for the respective machine object.
 
-Annotations
-###########
+Journal
+#######
 
 .. image:: ../img/userguide/08_machine_annotations.jpg
-  :alt: Orthos2 Machine Overview - Crop on Annotations
+  :alt: Orthos2 Machine Overview - Crop on Journal
 
-Additional machine information should be entered here. For example, upgrades, hardware configuration changes, etc.
+The journal shows the NetBox journal entries of the machine (upgrades, hardware configuration changes, etc.). It is
+read-only in Orthos 2: add entries in NetBox, they are synchronized once per day. Machines that are not linked to
+NetBox (no NetBox ID) cannot show a journal.
 
 Machine Actions
 ###############
