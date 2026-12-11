@@ -334,6 +334,11 @@ urlpatterns = [
         views.ajax.powercycle,
         name="ajax_powercycle",
     ),
+    path(
+        "ajax/taskresult/<uuid:task_id>",
+        views.ajax.task_result,
+        name="ajax_task_result",
+    ),
     re_path(
         r"^ajax/machine/(?P<machine_id>[0-9]+)/sol/deactivate$",
         views.ajax.deactivate_sol,
@@ -548,6 +553,18 @@ urlpatterns = [
         "singletask/<int:id>/toggle-running/",
         views.singletask_toggle_running,
         name="singletask_toggle_running",
+    ),
+    # Task Results
+    path("taskresults", views.TaskResultListView.as_view(), name="taskresults"),
+    path(
+        "taskresults/<uuid:pk>/detail",
+        views.TaskResultDetailView.as_view(),
+        name="taskresult_detail",
+    ),
+    path(
+        "taskresults/delete/<uuid:pk>/",
+        views.DeleteTaskResult.as_view(),
+        name="delete_taskresult",
     ),
     # Daily Tasks
     path("dailytasks", views.DailyTaskListView.as_view(), name="dailytasks"),

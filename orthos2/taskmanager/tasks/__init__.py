@@ -11,6 +11,7 @@ from .daily import (
     DailyMachineChecks,
     DailyManufacturerDeviceTypeCleanup,
     DailyNetboxFetch,
+    DailyTaskResultCleanup,
 )
 from .machinetasks import MachineCheck, RegenerateMOTD
 from .netbox import (
@@ -41,6 +42,7 @@ from .notifications import (
     SendReservationInformation,
     SendRestoredPassword,
 )
+from .power import MachinePowercycle
 from .sconsole import RegenerateSerialConsole
 from .setup import SetupMachine
 from .sol import DeactivateSerialOverLan
@@ -55,8 +57,10 @@ __all__ = [
     "DailyMachineChecks",
     "DailyManufacturerDeviceTypeCleanup",
     "DailyNetboxFetch",
+    "DailyTaskResultCleanup",
     "DeactivateSerialOverLan",
     "MachineCheck",
+    "MachinePowercycle",
     "NetboxCleanupComparisionResults",
     "NetboxCompareDeviceType",
     "NetboxCompareEnclosure",

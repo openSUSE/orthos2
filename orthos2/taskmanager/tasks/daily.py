@@ -3,7 +3,7 @@ from typing import List
 
 from orthos2.data.models import Machine
 from orthos2.taskmanager import tasks
-from orthos2.taskmanager.models import Task, TaskManager
+from orthos2.taskmanager.models import Task, TaskManager, TaskResult
 from orthos2.taskmanager.tasks.ansible import Ansible
 
 logger = logging.getLogger("tasks")
@@ -109,3 +109,11 @@ class DailyManufacturerDeviceTypeCleanup(Task):
         # Manufacturer only becomes orphaned once all its DeviceTypes are gone.
         DeviceType.objects.filter(machine__isnull=True, enclosure__isnull=True).delete()
         Manufacturer.objects.filter(devicetype__isnull=True).delete()
+
+
+class DailyTaskResultCleanup(Task):
+    """Delete saved task results older than the configured retention."""
+
+    def execute(self) -> None:
+        deleted = TaskResult.prune()
+        logger.info("Deleted %d expired task result(s).", deleted)

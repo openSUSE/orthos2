@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from orthos2.data.models.remotepower import RemotePower
     from orthos2.data.models.reservationhistory import ReservationHistory
     from orthos2.data.models.serialconsole import SerialConsole
+    from orthos2.taskmanager.models import TaskResult
     from orthos2.types import (
         MandatoryArchitectureForeignKey,
         MandatoryDomainForeignKey,
@@ -1577,6 +1578,32 @@ class Machine(models.Model):
                 return self.reboot_remotepower()
 
         return False
+
+    @check_permission
+    def queue_powercycle(self, action: Optional[str], user: Any = None) -> "TaskResult":
+        """
+        Queue a power action for the TaskManager and return its `TaskResult`.
+
+        The action and the available remote power are validated right away, so that mistakes are
+        reported immediately. The (potentially slow) power action itself runs in the background.
+        """
+        from .remotepower import RemotePower
+
+        from orthos2.taskmanager.models import TaskManager
+        from orthos2.taskmanager.tasks.power import MachinePowercycle
+
+        if (action is None) or (action not in RemotePower.Action.as_list):
+            raise Exception(
+                "Power cycling failed: unknown action ('{}')!".format(action)
+            )
+
+        if not self.has_remotepower():
+            raise Exception("No remotepower available!")
+
+        return TaskManager.submit(
+            MachinePowercycle(self.pk, action, user.pk if user else None),
+            user=user,
+        )
 
     @check_permission
     def deactivate_sol(self, user: Any = None) -> bool:

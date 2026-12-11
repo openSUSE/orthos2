@@ -1,0 +1,75 @@
+{% extends 'frontend/base.html' %}
+{% load static %}
+{% load tags %}
+
+{% block navbar %}
+{% include 'frontend/snippet.navlinks.html' %}
+{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid" style="margin-bottom: 15px;">
+  <form method="get" class="row g-2 align-items-center">
+    <div class="col-auto">
+      <span class="hint">Found {{ paginator.count }} Task Result(s)</span>
+    </div>
+    <div class="col-auto">
+      <select name="state" class="form-select form-select-sm">
+        <option value="">All states</option>
+        {% for state in states %}
+          <option value="{{ state }}" {% if state == selected_state %}selected{% endif %}>{{ state }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-auto">
+      <input type="text" name="task" value="{{ task_filter }}" placeholder="Task name" class="form-control form-control-sm" />
+    </div>
+    <div class="col-auto">
+      <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+    </div>
+  </form>
+</div>
+
+{% include 'frontend/snippet.paginator.html' %}
+
+<div class="container-fluid">
+  {% if page_obj %}
+    <table class="table table-striped table-bordered table-fixed">
+      <thead class="thead-default">
+        <tr style="border: 1px solid #ddd;">
+          <th>ID</th>
+          <th>Task</th>
+          <th>State</th>
+          <th>User</th>
+          <th>Created</th>
+          <th>Finished</th>
+          <th>Duration</th>
+          <th width="80px">&nbsp;</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for taskresult in page_obj %}
+          <tr>
+            <td>
+              <a href="{% url 'frontend:taskresult_detail' taskresult.pk %}" class="text-muted">{{ taskresult.pk|stringformat:"s"|slice:":8" }}</a>
+            </td>
+            <td>{{ taskresult.task_name }}</td>
+            <td>{{ taskresult.state }}</td>
+            <td>{{ taskresult.user.username|default:"-" }}</td>
+            <td>{{ taskresult.created }}</td>
+            <td>{{ taskresult.finished|default:"-" }}</td>
+            <td>{{ taskresult.duration|default:"-" }}</td>
+            <td>
+              <a href="{% url 'frontend:delete_taskresult' taskresult.pk %}" class="btn btn-danger btn-sm">Delete</a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    {% include 'frontend/snippet.paginator.html' %}
+  {% else %}
+    <div class="alert alert-info">No task results found!</div>
+  {% endif %}
+</div>
+{% endblock %}

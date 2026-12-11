@@ -27,6 +27,7 @@ from orthos2.taskmanager.tasks.daily import (
     DailyMachineChecks,
     DailyManufacturerDeviceTypeCleanup,
     DailyNetboxFetch,
+    DailyTaskResultCleanup,
 )
 from orthos2.taskmanager.tasks.machinetasks import MachineCheck, RegenerateMOTD
 from orthos2.taskmanager.tasks.netbox import (
@@ -57,6 +58,7 @@ from orthos2.taskmanager.tasks.notifications import (
     SendReservationInformation,
     SendRestoredPassword,
 )
+from orthos2.taskmanager.tasks.power import MachinePowercycle
 from orthos2.taskmanager.tasks.sconsole import RegenerateSerialConsole
 from orthos2.taskmanager.tasks.setup import SetupMachine
 from orthos2.taskmanager.tasks.sol import DeactivateSerialOverLan
@@ -67,6 +69,7 @@ DAILY_TASK_CLASSES: List[Type[Task]] = [
     DailyCheckForPrimaryNetwork,
     DailyNetboxFetch,
     DailyManufacturerDeviceTypeCleanup,
+    DailyTaskResultCleanup,
 ]
 """
 Tasks intended to run on a recurring daily schedule (see `orthos2.taskmanager.tasks.daily`) -
@@ -82,6 +85,7 @@ SINGLE_TASK_CLASSES: List[Type[Task]] = [
     SyncCobblerDHCP,
     MachineCheck,
     RegenerateMOTD,
+    MachinePowercycle,
     NetboxFetchEnclosure,
     NetboxFetchMachine,
     NetboxFetchBMC,

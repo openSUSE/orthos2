@@ -22,18 +22,92 @@
 
 {% block javascript %}
 <script>
-function powercycle(action) {
+var POWER_POLL_INTERVAL_MS = 2000;
+// Longer than the backend gives a power task (300 s), so the task decides first.
+var POWER_POLL_TIMEOUT_MS = 6 * 60 * 1000;
+var POWER_POLL_MAX_FAILURES = 3;
+var POWER_TASK_STORAGE_KEY = 'orthos2.power-task.{{ machine.id }}';
+var POWER_TASK_URL = '{% url 'frontend:ajax_task_result' '00000000-0000-0000-0000-000000000000' %}';
+
+function setPowerButtonsDisabled(disabled) {
+  $('.power-btn-group').children().toggleClass('disabled', disabled);
+}
+
+function finishPowerAction(data) {
+  try { sessionStorage.removeItem(POWER_TASK_STORAGE_KEY); } catch (e) {}
+  showMachineStatusBarMessage(data);
+  setPowerButtonsDisabled(false);
+}
+
+function failPowerAction(message) {
+  finishPowerAction({cls: 'danger', message: message});
+}
+
+function pollPowerTask(taskId, startedAt, failures) {
+  if (Date.now() - startedAt > POWER_POLL_TIMEOUT_MS) {
+    failPowerAction('The power action did not finish in time. Its outcome is unknown, please check the power status again.');
+    return;
+  }
   $.ajax({
-    url: '{% url 'frontend:ajax_powercycle' machine.id %}?action=' + action,
-    beforeSend: function() {
-      $('.power-btn-group').children().addClass('disabled')
-    },
-    success: function(data) {
-      showMachineStatusBarMessage(data);
-      $('.power-btn-group').children().removeClass('disabled');
-    },
+    url: POWER_TASK_URL.replace('00000000-0000-0000-0000-000000000000', taskId),
+    dataType: 'json',
+  }).done(function(data) {
+    if (data.done) {
+      finishPowerAction(data);
+    } else {
+      setTimeout(function() { pollPowerTask(taskId, startedAt, 0); }, POWER_POLL_INTERVAL_MS);
+    }
+  }).fail(function(xhr) {
+    if (xhr.status === 404) {
+      failPowerAction('The power action could not be found anymore.');
+    } else if (failures + 1 >= POWER_POLL_MAX_FAILURES) {
+      failPowerAction('Lost contact with the server while waiting for the power action. Its outcome is unknown.');
+    } else {
+      setTimeout(function() { pollPowerTask(taskId, startedAt, failures + 1); }, POWER_POLL_INTERVAL_MS);
+    }
   });
 }
+
+function startPollingPowerTask(taskId, startedAt) {
+  setPowerButtonsDisabled(true);
+  try {
+    sessionStorage.setItem(POWER_TASK_STORAGE_KEY, JSON.stringify({id: taskId, startedAt: startedAt}));
+  } catch (e) {}
+  pollPowerTask(taskId, startedAt, 0);
+}
+
+function powercycle(action) {
+  $.ajax({
+    type: 'POST',
+    url: '{% url 'frontend:ajax_powercycle' machine.id %}',
+    data: {
+      action: action,
+      csrfmiddlewaretoken: '{{ csrf_token }}'
+    },
+    dataType: 'json',
+    beforeSend: function() {
+      setPowerButtonsDisabled(true);
+    },
+  }).done(function(data) {
+    if (data.task_id) {
+      showMachineStatusBarMessage(data);
+      startPollingPowerTask(data.task_id, Date.now());
+    } else {
+      finishPowerAction(data);
+    }
+  }).fail(function() {
+    failPowerAction('The power action could not be queued. Please try again.');
+  });
+}
+
+// Resume waiting for a power action that was started before the page was reloaded.
+$(function() {
+  var stored = null;
+  try { stored = JSON.parse(sessionStorage.getItem(POWER_TASK_STORAGE_KEY)); } catch (e) {}
+  if (stored && stored.id) {
+    startPollingPowerTask(stored.id, stored.startedAt || Date.now());
+  }
+});
 
 
 function deactivate_sol() {

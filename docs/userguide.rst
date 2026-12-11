@@ -28,6 +28,7 @@ GUI.
    Server Configuration <userguide/server_configuration>
    Single Tasks <userguide/single_tasks>
    Daily Tasks <userguide/daily_tasks>
+   Task Results <userguide/task_results>
    Domains <userguide/domains>
    Users <userguide/users>
    Tokens <userguide/tokens>

@@ -296,6 +296,14 @@ Time at which the daily tasks are started. Must be in 24h format.
 
 Default: ``00:00``
 
+``tasks.results.retention.hours``
+=================================
+
+Number of hours the results of tracked background tasks (e.g. power actions) are kept. Older results are deleted by
+the daily task ``DailyTaskResultCleanup``, so a result stays available for up to this time plus one day.
+
+Default: ``24``
+
 ``virtualization.libvirt.bridge``
 ==================================
 
