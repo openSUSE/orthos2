@@ -42,6 +42,7 @@ from .notifications import (
     SendReservationInformation,
     SendRestoredPassword,
 )
+from .power import MachinePowercycle
 from .sconsole import RegenerateSerialConsole
 from .setup import SetupMachine
 from .sol import DeactivateSerialOverLan
@@ -59,6 +60,7 @@ __all__ = [
     "DailyTaskResultCleanup",
     "DeactivateSerialOverLan",
     "MachineCheck",
+    "MachinePowercycle",
     "NetboxCleanupComparisionResults",
     "NetboxCompareDeviceType",
     "NetboxCompareEnclosure",

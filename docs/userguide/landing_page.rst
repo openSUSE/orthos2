@@ -54,6 +54,7 @@ Administrators additionally see:
   - :doc:`server_configuration`
   - :doc:`single_tasks`
   - :doc:`daily_tasks`
+  - :doc:`task_results`
   - :doc:`domains`
   - :doc:`users`
   - :doc:`tokens`

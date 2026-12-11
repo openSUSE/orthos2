@@ -24,7 +24,7 @@ urlpatterns = [
         get_schema_view(
             title="Orthos2",
             description="API for Orthos2",
-            version="1.10",
+            version="1.11",
             generator_class=CustomSchemaGenerator,
         ),
         name="openapi-schema",
@@ -56,6 +56,7 @@ urlpatterns += RegenerateCommand.get_urls()  # noqa: F405
 urlpatterns += ServerConfigCommand.get_urls()  # noqa: F405
 urlpatterns += SetupCommand.get_urls()  # noqa: F405
 urlpatterns += PowerCommand.get_urls()  # noqa: F405
+urlpatterns += TaskResultCommand.get_urls()  # noqa: F405
 urlpatterns += AddCommand.get_urls()  # noqa: F405
 urlpatterns += AddVMCommandGet.get_urls()  # noqa: F405
 urlpatterns += AddVMCommandPost.get_urls()  # noqa: F405

@@ -98,6 +98,7 @@ from orthos2.api.commands.reservationhistory import ReservationHistoryCommand
 from orthos2.api.commands.reserve import ReserveCommandGet, ReserveCommandPost
 from orthos2.api.commands.serverconfig import ServerConfigCommand
 from orthos2.api.commands.setup import SetupCommand
+from orthos2.api.commands.taskresult import TaskResultCommand
 
 __all__ = [
     "EnclosureInfoCommand",
@@ -123,6 +124,7 @@ __all__ = [
     "ServerConfigCommand",
     "SetupCommand",
     "PowerCommand",
+    "TaskResultCommand",
     "AddCommand",
     "AddVMCommandGet",
     "AddVMCommandPost",

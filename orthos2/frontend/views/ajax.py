@@ -1,57 +1,87 @@
 import logging
+import uuid
 from typing import List
 
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest, JsonResponse
+from django.utils.html import escape
 from django.views.decorators.http import require_POST
 
-from orthos2.data.models import Machine, RemotePower
+from orthos2.data.models import Machine
 from orthos2.frontend.decorators import check_permissions
 from orthos2.frontend.templatetags.tags import vm_record
+from orthos2.taskmanager.models import TaskResult
+from orthos2.taskmanager.tasks.power import describe_power_result
 
 logger = logging.getLogger("views")
 
 
+@require_POST
 @login_required
 @check_permissions(key="machine_id")
 def powercycle(request: HttpRequest, machine_id: int) -> JsonResponse:
-    """Power cycle machine and return result as JSON."""
-    action = request.GET.get("action", None)
+    """
+    Queue a power action for the TaskManager and return the task ID as JSON.
+
+    The action can take longer than a web request may last, so the outcome has to be polled from
+    `task_result`.
+    """
+    action = request.POST.get("action", None)
 
     try:
         machine = Machine.objects.get(pk=machine_id)
-        result = machine.powercycle(action, user=request.user)
-
-        if action == RemotePower.Action.STATUS:
-            # This returns a str as a result. The type annotation is incorrect.
-            return JsonResponse(
-                {
-                    "type": "status",
-                    "cls": "info",
-                    "message": "Status: {}".format(result.capitalize()),  # type: ignore
-                }
-            )
-
-        if result:
-            return JsonResponse(
-                {
-                    "type": "status",
-                    "cls": "success",
-                    "message": "Machine successfully power cycled!",
-                }
-            )
-        else:
-            return JsonResponse(
-                {"type": "status", "cls": "danger", "message": "Power cycle failed!"}
-            )
-
+        task = machine.queue_powercycle(action, user=request.user)
     except Machine.DoesNotExist:
         return JsonResponse(
             {"type": "status", "cls": "danger", "message": "Machine does not exist!"}
         )
+    except PermissionDenied as e:
+        return JsonResponse(
+            {"type": "status", "cls": "danger", "message": escape(str(e))}
+        )
     except Exception as e:
         logger.exception(e)
-        return JsonResponse({"type": "status", "cls": "danger", "message": str(e)})
+        return JsonResponse(
+            {"type": "status", "cls": "danger", "message": escape(str(e))}
+        )
+
+    return JsonResponse(
+        {
+            "type": "status",
+            "cls": "info",
+            "task_id": str(task.pk),
+            "message": "Power action queued...",
+        }
+    )
+
+
+@login_required
+def task_result(request: HttpRequest, task_id: uuid.UUID) -> JsonResponse:
+    """Return the state of a queued power action as JSON (for the submitting user or superusers)."""
+    queryset = TaskResult.objects.filter(pk=task_id)
+    if not request.user.is_superuser:  # type: ignore
+        queryset = queryset.filter(user=request.user)
+
+    result = queryset.first()
+    if result is None:
+        return JsonResponse(
+            {"type": "status", "cls": "danger", "message": "Task not found!"},
+            status=404,
+        )
+
+    done, cls, message = describe_power_result(result)
+    # Keep it on one line: the status bar renders additional lines into an alert() call.
+    message = " ".join(message.split())
+    return JsonResponse(
+        {
+            "type": "status",
+            "cls": cls,
+            "state": result.state,
+            "done": done,
+            "message": escape(message),
+        }
+    )
 
 
 @require_POST

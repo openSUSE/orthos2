@@ -334,6 +334,11 @@ urlpatterns = [
         views.ajax.powercycle,
         name="ajax_powercycle",
     ),
+    path(
+        "ajax/taskresult/<uuid:task_id>",
+        views.ajax.task_result,
+        name="ajax_task_result",
+    ),
     re_path(
         r"^ajax/machine/(?P<machine_id>[0-9]+)/sol/deactivate$",
         views.ajax.deactivate_sol,

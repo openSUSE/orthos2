@@ -9,9 +9,9 @@ from orthos2.api.commands.base import BaseAPIView, get_machine
 from orthos2.api.serializers.misc import (
     AuthRequiredSerializer,
     ErrorMessage,
-    Message,
     Serializer,
 )
+from orthos2.api.serializers.taskresult import TaskResultSerializer
 from orthos2.data.models import RemotePower
 
 
@@ -24,8 +24,11 @@ class PowerCommand(BaseAPIView):
     HELP_SHORT = "Power cycles a machine."
     HELP = """Command to power cycle machines or the get the current status.
 
+The action runs in the background. The command returns a task ID right away, the outcome is
+available from the TASKRESULT command once the task is done.
+
 Usage:
-    POWER <fqdn> <action>
+    POWERCYCLE <fqdn> <action>
 
 Arguments:
     fqdn   - FQDN or hostname of the machine.
@@ -41,7 +44,7 @@ Arguments:
                status             : Get power status.
 
 Example:
-    POWER foo.domain.tld reboot
+    POWERCYCLE foo.domain.tld reboot
 """
 
     @staticmethod
@@ -81,21 +84,10 @@ Example:
             return ErrorMessage("Machine has no remote power!").as_json
 
         try:
-            result = machine.powercycle(action.lower(), user=request.user)  # type: ignore
-
-            if action.lower() == RemotePower.Action.STATUS:
-                return Message(
-                    "Status: {} ({})".format(
-                        result.capitalize(), machine.remotepower.name  # type: ignore
-                    )
-                ).as_json
-
-            if result:
-                return Message("OK.").as_json
-            else:
-                return ErrorMessage("Something went wrong!").as_json
-
+            task = machine.queue_powercycle(action.lower(), user=request.user)  # type: ignore
         except Exception as e:
             return ErrorMessage(str(e)).as_json
 
-        return ErrorMessage("Something went wrong!").as_json
+        return TaskResultSerializer(
+            task, message="Power action queued. Poll /taskresult for the outcome."
+        ).as_json
