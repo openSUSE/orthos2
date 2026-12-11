@@ -11,6 +11,7 @@ from .daily import (
     DailyMachineChecks,
     DailyManufacturerDeviceTypeCleanup,
     DailyNetboxFetch,
+    DailyTaskResultCleanup,
 )
 from .machinetasks import MachineCheck, RegenerateMOTD
 from .netbox import (
@@ -55,6 +56,7 @@ __all__ = [
     "DailyMachineChecks",
     "DailyManufacturerDeviceTypeCleanup",
     "DailyNetboxFetch",
+    "DailyTaskResultCleanup",
     "DeactivateSerialOverLan",
     "MachineCheck",
     "NetboxCleanupComparisionResults",

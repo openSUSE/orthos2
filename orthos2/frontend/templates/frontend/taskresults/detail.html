@@ -1,0 +1,41 @@
+{% extends 'frontend/base.html' %}
+{% load static %}
+{% load tags %}
+
+{% block navbar %}
+{% include 'frontend/snippet.navlinks.html' %}
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+  <div class="title">
+    <h5>{{ object.task_name }}</h5>
+  </div>
+
+  <table class="table table-striped table-bordered small">
+    <tbody class="thead-default">
+      <tr><td class="th fw-bold" width="150px">Task ID</td><td>{{ object.pk }}</td></tr>
+      <tr><td class="th fw-bold">Task</td><td>{{ object.task_name }}</td></tr>
+      <tr><td class="th fw-bold">State</td><td>{{ object.state }}</td></tr>
+      <tr><td class="th fw-bold">User</td><td>{{ object.user.username|default:"-" }}</td></tr>
+      <tr><td class="th fw-bold">Created</td><td>{{ object.created }}</td></tr>
+      <tr><td class="th fw-bold">Started</td><td>{{ object.started|default:"-" }}</td></tr>
+      <tr><td class="th fw-bold">Finished</td><td>{{ object.finished|default:"-" }}</td></tr>
+      <tr><td class="th fw-bold">Duration</td><td>{{ object.duration|default:"-" }}</td></tr>
+      <tr>
+        <td class="th fw-bold">Pending task</td>
+        <td>
+          {% if singletask %}
+            <a href="{% url 'frontend:singletask_detail' singletask.pk %}">{{ singletask.name }}</a>
+          {% else %}-{% endif %}
+        </td>
+      </tr>
+      <tr><td class="th fw-bold">Result</td><td><pre class="mb-0">{{ result_json|default:"-" }}</pre></td></tr>
+      <tr><td class="th fw-bold">Error</td><td><pre class="mb-0">{{ object.error|default:"-" }}</pre></td></tr>
+    </tbody>
+  </table>
+
+  <a href="{% url 'frontend:taskresults' %}" class="btn btn-outline-secondary btn-sm">Back</a>
+  <a href="{% url 'frontend:delete_taskresult' object.pk %}" class="btn btn-danger btn-sm">Delete</a>
+</div>
+{% endblock %}

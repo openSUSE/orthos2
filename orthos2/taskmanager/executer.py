@@ -5,7 +5,7 @@ import time
 from queue import Empty as queueEmpty
 from queue import Queue
 from threading import Thread
-from typing import TYPE_CHECKING, Dict, Tuple
+from typing import TYPE_CHECKING, Dict, Optional, Tuple
 
 from django import db
 from django.db.utils import InterfaceError
@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from orthos2.data.models import ServerConfig
 from orthos2.taskmanager import Priority
-from orthos2.taskmanager.models import BaseTask, DailyTask, SingleTask
+from orthos2.taskmanager.models import BaseTask, DailyTask, SingleTask, TaskResult
 
 if TYPE_CHECKING:
     from .models import Task
@@ -88,6 +88,20 @@ class TaskExecuter(Thread):
             )
             stale_daily.update(running=False)
 
+        # Tracked tasks are not re-run: an interrupted action (e.g. a power cycle) must never be
+        # replayed unattended. Their result is failed and the task dropped instead.
+        interrupted = SingleTask.objects.filter(running=True, result__isnull=False)
+        for singletask in interrupted:
+            logger.warning(
+                "Failing tracked task %s interrupted by a taskmanager restart.",
+                singletask.name,
+            )
+            TaskResult.mark_failed(
+                singletask.result_id,
+                "Task was interrupted by a task manager restart.",
+            )
+            singletask.delete()
+
         stale_single = SingleTask.objects.filter(running=True)
         stale_single_count = stale_single.count()
         if stale_single_count:
@@ -107,12 +121,16 @@ class TaskExecuter(Thread):
         except DailyTask.DoesNotExist:
             logger.exception("Daily task not found")
 
-    def remove_single_task(self, hash: str) -> None:
-        """Remove task from database."""
+    def remove_single_task(self, hash: str, failure: Optional[str] = None) -> None:
+        """Remove task from database, optionally failing its tracked result."""
         try:
-            SingleTask.objects.get(hash=hash).delete()
+            singletask = SingleTask.objects.get(hash=hash)
         except SingleTask.DoesNotExist:
             logger.exception("Single task not found")
+            return
+        if failure and singletask.result_id is not None:
+            TaskResult.mark_failed(singletask.result_id, failure)
+        singletask.delete()
 
     def _check_threads(self, running_threads: Dict[str, Tuple[Thread, "Task"]]) -> None:
         for hash, values in list(running_threads.items()):
@@ -159,11 +177,15 @@ class TaskExecuter(Thread):
                     kwargs = json.loads(basetask.arguments)[1]
                 except ImportError:
                     logger.exception("Can't import task module '%s'", basetask.module)
-                    self.remove_single_task(basetask.hash)
+                    self.remove_single_task(
+                        basetask.hash, failure="Task module could not be imported."
+                    )
                     continue
                 except AttributeError:
                     logger.exception("Unknown task class '%s'", basetask.name)
-                    self.remove_single_task(basetask.hash)
+                    self.remove_single_task(
+                        basetask.hash, failure="Unknown task class."
+                    )
                     continue
                 except ValueError:
                     logger.exception("Invalid JSON arguments: %s", basetask.arguments)
@@ -171,14 +193,15 @@ class TaskExecuter(Thread):
 
                 if basetask.hash not in running_threads:
                     task = TaskClass(*args, **kwargs)
+                    task.result_id = getattr(basetask, "result_id", None)
 
                     if isinstance(basetask, SingleTask):
                         task.basetask_type = BaseTask.Type.SINGLE
                     else:
                         task.basetask_type = BaseTask.Type.DAILY
 
-                    # take parent execute function to catch and print exceptions in the log file
-                    thread = Thread(target=super(TaskClass, task).execute)  # type: ignore
+                    # the wrapper catches and logs exceptions and records the result
+                    thread = Thread(target=task._run_and_record)
                     thread.start()
 
                     running_threads[basetask.hash] = (thread, task)

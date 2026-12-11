@@ -549,6 +549,18 @@ urlpatterns = [
         views.singletask_toggle_running,
         name="singletask_toggle_running",
     ),
+    # Task Results
+    path("taskresults", views.TaskResultListView.as_view(), name="taskresults"),
+    path(
+        "taskresults/<uuid:pk>/detail",
+        views.TaskResultDetailView.as_view(),
+        name="taskresult_detail",
+    ),
+    path(
+        "taskresults/delete/<uuid:pk>/",
+        views.DeleteTaskResult.as_view(),
+        name="delete_taskresult",
+    ),
     # Daily Tasks
     path("dailytasks", views.DailyTaskListView.as_view(), name="dailytasks"),
     re_path(

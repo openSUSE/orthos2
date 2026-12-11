@@ -183,6 +183,7 @@ from .system import (
     SystemListView,
     system_detail,
 )
+from .taskresult import DeleteTaskResult, TaskResultDetailView, TaskResultListView
 from .token import DeleteToken, TokenListView
 from .user import users_create, users_password_restore, users_preferences
 from .users import (
@@ -333,6 +334,9 @@ __all__ = [
     "DeleteSingleTask",
     "singletask_detail",
     "singletask_toggle_running",
+    "TaskResultListView",
+    "TaskResultDetailView",
+    "DeleteTaskResult",
     "DailyTaskListView",
     "NewDailyTask",
     "DailyTaskDetailedEdit",
