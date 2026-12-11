@@ -7,10 +7,14 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from requests import HTTPError
 
-from orthos2.data.models import Architecture, JournalEntry, Machine, System
+from orthos2.data.models import Architecture, Enclosure, JournalEntry, Machine, System
 from orthos2.taskmanager.models import SingleTask
 from orthos2.taskmanager.tasks.daily import DailyNetboxFetch
-from orthos2.taskmanager.tasks.netbox import NetboxFetchAllJournals, NetboxFetchJournal
+from orthos2.taskmanager.tasks.netbox import (
+    NetboxFetchAllJournals,
+    NetboxFetchFullMachine,
+    NetboxFetchJournal,
+)
 
 GET_INSTANCE = "orthos2.taskmanager.tasks.netbox.Netbox.get_instance"
 
@@ -149,4 +153,31 @@ class NetboxFetchJournalTest(TestCase):
 
         self.assertTrue(
             SingleTask.objects.filter(name="NetboxFetchAllJournals").exists()
+        )
+
+    def test_full_machine_fetch_refreshes_the_journal(self) -> None:
+        """
+        "Fetch NetBox" in the machine UI queues the full machine fetch, which has to mirror the journal as well.
+        """
+        api = MagicMock()
+        api.fetch_journal_entries.return_value = [
+            {"id": 77, "kind": "info", "comments": "replaced PSU"}
+        ]
+        api.fetch_username.return_value = None
+        JournalEntry.objects.create(machine=self.machine, netbox_id=78, text="removed")
+
+        with (
+            patch(GET_INSTANCE, return_value=api),
+            patch.object(Enclosure, "fetch_netbox"),
+            patch.object(Machine, "fetch_netbox"),
+        ):
+            NetboxFetchFullMachine(self.machine.pk).execute()
+
+        self.assertEqual(
+            list(
+                JournalEntry.objects.filter(machine=self.machine).values_list(
+                    "netbox_id", "text"
+                )
+            ),
+            [(77, "replaced PSU")],
         )

@@ -151,7 +151,7 @@ class NetboxFetchRemotePowerDevice(Task):
 
 class NetboxFetchFullMachine(Task):
     """
-    Fetch a single full machine with its subobjects.
+    Fetch a single full machine with its subobjects and its journal.
     """
 
     def __init__(self, machine_id: int) -> None:
@@ -178,6 +178,8 @@ class NetboxFetchFullMachine(Task):
             machine.bmc.fetch_netbox()
         for intf in machine.networkinterfaces.all():
             intf.fetch_netbox()
+        # The journal is mirrored last so a NetBox error there can't keep the machine data above from being updated.
+        NetboxFetchJournal(self.machine_pk).execute()
 
 
 class NetboxFetchFullEnclosure(Task):
