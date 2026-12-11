@@ -112,6 +112,13 @@ def get_filename(machine: "Machine") -> Optional[str]:
 P = ParamSpec("P")
 R = TypeVar("R")
 
+# Cobbler's background power task retries an unreachable BMC three times with a timeout of about 20 seconds each, and a
+# reboot consists of two such operations. Poll generously so that a slow but working task is not cut off.
+POWER_TASK_POLL_INTERVAL = 2
+POWER_TASK_MAX_WAIT = 300
+# Cobbler >=4.0.0 never reports a background task as "running", it stays "notification" until it has finished.
+POWER_TASK_FINAL_STATES = ("complete", "failed")
+
 
 def login_required(
     func: Callable[Concatenate["CobblerServer", P], R],
@@ -1074,14 +1081,22 @@ class CobblerServer:
                 task_id,
                 self._cobbler_server.fqdn,
             )
-            max_tries = 30
-            tries = 0
-            # Below code cannot be type checked since we don't want to save the data to a
-            # variable and the XML-RPC API doesn't know what type the other end will return.
-            while self.__get_task_status(task_id) == "running" and tries < max_tries:
-                tries += 1
-                logger.debug("Waiting for power task to finish (%s)", tries)
-                time.sleep(2)
+            # Wait for a final state instead of for "running": Cobbler >=4.0.0 reports "notification" while the task is
+            # active, and reading the event log of an unfinished task yields no usable result.
+            waited = 0
+            while self.__get_task_status(task_id) not in POWER_TASK_FINAL_STATES:
+                if waited >= POWER_TASK_MAX_WAIT:
+                    raise CobblerException(
+                        "Power task {task} for {machine} did not finish within {seconds} seconds on {server}".format(
+                            task=task_id,
+                            machine=machine.fqdn,
+                            seconds=POWER_TASK_MAX_WAIT,
+                            server=self._cobbler_server.fqdn,
+                        )
+                    )
+                logger.debug("Waiting for power task to finish (%s seconds)", waited)
+                time.sleep(POWER_TASK_POLL_INTERVAL)
+                waited += POWER_TASK_POLL_INTERVAL
             event_log = self._xmlrpc_server.get_event_log(task_id)
             if not isinstance(event_log, str):
                 raise TypeError(

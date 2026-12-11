@@ -1208,19 +1208,52 @@ class CobblerMethodTests(TestCase):
         self.assertEqual(mock_sleep.call_count, 2)
         server._xmlrpc_server.get_event_log.assert_called_once_with("event-1")  # type: ignore
 
-    def test_cobbler_powerswitch_gives_up_after_max_tries(self) -> None:
+    def test_cobbler_powerswitch_waits_while_task_reports_notification(self) -> None:
         """
-        Current behaviour: after 30 polls the partial event log is returned without an error.
+        Cobbler >=4.0.0 reports a background task as "notification" until it is finished and never as "running". The
+        event log must only be read once the task reached a final state.
         """
         # Arrange
         server = self._hermetic_server()
 
         # Act
-        result, mock_sleep = self._powerswitch(server, ["running"] * 31)
+        result, mock_sleep = self._powerswitch(
+            server, ["notification", "notification", "complete"]
+        )
 
         # Assert
         self.assertEqual(result, "event log")
-        self.assertEqual(mock_sleep.call_count, 30)
+        self.assertEqual(server._xmlrpc_server.get_task_status.call_count, 3)  # type: ignore
+        self.assertEqual(mock_sleep.call_count, 2)
+        server._xmlrpc_server.get_event_log.assert_called_once_with("event-1")  # type: ignore
+
+    def test_cobbler_powerswitch_stops_waiting_for_failed_task(self) -> None:
+        # Arrange
+        server = self._hermetic_server()
+
+        # Act
+        result, mock_sleep = self._powerswitch(server, ["notification", "failed"])
+
+        # Assert
+        self.assertEqual(result, "event log")
+        self.assertEqual(mock_sleep.call_count, 1)
+
+    def test_cobbler_powerswitch_raises_when_task_does_not_finish(self) -> None:
+        """
+        A task that does not finish in time must raise, since its partial event log can't be interpreted and
+        would be reported as an inconclusive result or, for on/off/reboot, as a success.
+        """
+        # Arrange
+        server = self._hermetic_server()
+
+        # Act & Assert
+        with (
+            mock.patch.object(cobbler, "POWER_TASK_MAX_WAIT", 6),
+            mock.patch.object(cobbler, "POWER_TASK_POLL_INTERVAL", 2),
+            self.assertRaises(cobbler.CobblerException),
+        ):
+            self._powerswitch(server, ["notification"] * 4)
+        server._xmlrpc_server.get_event_log.assert_not_called()  # type: ignore
 
     def test_cobbler_powerswitch_task_fault(self) -> None:
         # Arrange
