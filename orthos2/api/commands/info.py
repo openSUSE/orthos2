@@ -115,6 +115,8 @@ Example:
                 "reserved_reason",
                 "reserved_at",
                 "reserved_until",
+                "reserved_next_server_v4",
+                "reserved_next_server_v6",
                 None,
                 "status_ipv4",
                 "status_ipv6",

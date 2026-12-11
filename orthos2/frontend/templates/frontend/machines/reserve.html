@@ -69,6 +69,32 @@
             </div>
           </div>
 
+          {{ form.next_server_v4.errors }}
+          <div class="row" style="margin: 5px;">
+            <div class="col-3">
+              <label>{{ form.next_server_v4.label }}:</label>
+            </div>
+            <div class="col-9">
+              {{ form.next_server_v4 }}
+              <small class="form-text text-muted"
+                >{{ form.next_server_v4.help_text }}</small
+              >
+            </div>
+          </div>
+
+          {{ form.next_server_v6.errors }}
+          <div class="row" style="margin: 5px;">
+            <div class="col-3">
+              <label>{{ form.next_server_v6.label }}:</label>
+            </div>
+            <div class="col-9">
+              {{ form.next_server_v6 }}
+              <small class="form-text text-muted"
+                >{{ form.next_server_v6.help_text }}</small
+              >
+            </div>
+          </div>
+
           {% if request.user.is_superuser %}
             {{ form.permanently.errors }}
             <div class="row" style="margin: 5px;">

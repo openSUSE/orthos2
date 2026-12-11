@@ -135,12 +135,24 @@ class BaseAPIForm:
 
 
 class ReserveMachineAPIForm(ReserveMachineForm, BaseAPIForm):
+    def _next_server_fields(self) -> List[str]:
+        """Return the next server fields available for the machine's network."""
+        return [
+            name
+            for name in ("next_server_v4", "next_server_v6")
+            if name in self.fields and "disabled" not in self.fields[name].widget.attrs
+        ]
+
     def as_dict(self) -> Dict[str, Any]:
         """Generate and return form as dictionary."""
         result: Dict[str, Any] = {}
 
         for name, field in self.fields.items():
             result[name] = self.form_field_to_dict(field, name)
+
+        for name in ("next_server_v4", "next_server_v6"):
+            if name not in self._next_server_fields():
+                result.pop(name, None)
 
         result["until"]["prompt"] = "Duration (days)"
         result["until"]["type"] = "INTEGER"
@@ -163,7 +175,13 @@ class ReserveMachineAPIForm(ReserveMachineForm, BaseAPIForm):
 
     def get_order(self) -> List[str]:
         """Return input order."""
-        return ["username", "reason", "until", "permanently"]
+        return [
+            "username",
+            "reason",
+            "until",
+            *self._next_server_fields(),
+            "permanently",
+        ]
 
 
 class VirtualMachineAPIForm(VirtualMachineForm, BaseAPIForm):

@@ -120,6 +120,8 @@ class MachineSerializer(serializers.ModelSerializer[Machine]):
             "reserved_reason",
             "reserved_at",
             "reserved_until",
+            "reserved_next_server_v4",
+            "reserved_next_server_v6",
             "reserved_permanently",
             "cpu_model",
             "cpu_id",

@@ -25,6 +25,17 @@
       <td class="th fw-bold">Reason</td>
       <td><span class="font-monospace">{{ machine.reserved_reason }}</span></td>
     </tr>
+    {% if machine.reserved_next_server_v4 or machine.reserved_next_server_v6 %}
+    <tr>
+      <td class="th fw-bold">Next server</td>
+      <td>
+        <span class="font-monospace">
+          {{ machine.reserved_next_server_v4|default:"" }}
+          {{ machine.reserved_next_server_v6|default:"" }}
+        </span>
+      </td>
+    </tr>
+    {% endif %}
   </tbody>
 </table>
 {% else %}
