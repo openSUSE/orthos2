@@ -68,7 +68,9 @@ Example:
             return AuthRequiredSerializer().as_json
 
         form = ReserveMachineAPIForm(
-            username=request.user.username, reason=machine.reserved_reason  # type: ignore
+            username=request.user.username,  # type: ignore
+            reason=machine.reserved_reason,
+            machine=machine,
         )
 
         input = InputSerializer(
@@ -129,7 +131,7 @@ Example:
                 # set 'until' field (=offset) to concrete date for form validation
                 data["until"] = add_offset_to_date(data["until"], as_string=True)
 
-            form = ReserveMachineAPIForm(data)
+            form = ReserveMachineAPIForm(data, machine=machine)
         except (KeyError, ValueError):
             return ErrorMessage("Data format is invalid!").as_json
 
@@ -149,6 +151,8 @@ Example:
                     until,
                     user=request.user,  # type: ignore
                     reserve_for_user=user,
+                    next_server_v4=form.cleaned_data.get("next_server_v4"),
+                    next_server_v6=form.cleaned_data.get("next_server_v6"),
                 )
                 return Message("OK.").as_json
 

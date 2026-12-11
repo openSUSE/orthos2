@@ -273,17 +273,24 @@ def machine_reserve(
             reason=machine.reserved_reason,
             until=machine.reserved_until,
             permanently=machine.reserved_permanently,
+            machine=machine,
         )
 
     else:
-        form = ReserveMachineForm(request.POST)
+        form = ReserveMachineForm(request.POST, machine=machine)
 
         if form.is_valid():
             reason = form.cleaned_data["reason"]
             until = form.cleaned_data["until"]
 
             try:
-                machine.reserve(reason, until, user=request.user)  # type: ignore
+                machine.reserve(
+                    reason,
+                    until,
+                    user=request.user,  # type: ignore
+                    next_server_v4=form.cleaned_data.get("next_server_v4"),
+                    next_server_v6=form.cleaned_data.get("next_server_v6"),
+                )
                 messages.success(request, "Machine successfully reserved.")
             except Exception as exception:
                 messages.error(request, exception)  # type: ignore

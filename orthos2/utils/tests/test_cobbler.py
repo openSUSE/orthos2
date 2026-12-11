@@ -56,6 +56,39 @@ class CobblerMethodTests(TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result.fqdn, test_machine.fqdn)  # type: ignore[union-attr]
 
+    def test_get_next_server_addresses_precedence(self) -> None:
+        """Reservation override > machine/domain TFTP server, resolved per address family."""
+        machine = mock.NonCallableMagicMock(spec_set=Machine)
+        tftp = mock.NonCallableMagicMock(spec_set=Machine)
+        tftp.ip_address_v4 = "192.0.2.1"
+        tftp.ip_address_v6 = "2001:db8::1"
+        machine.tftp_server = tftp
+        machine.reserved_next_server_v4 = None
+        machine.reserved_next_server_v6 = None
+        self.assertEqual(
+            cobbler.get_next_server_addresses(machine), ("192.0.2.1", "2001:db8::1")
+        )
+
+        machine.reserved_next_server_v4 = "192.0.2.99"
+        self.assertEqual(
+            cobbler.get_next_server_addresses(machine), ("192.0.2.99", "2001:db8::1")
+        )
+
+        machine.reserved_next_server_v6 = "2001:db8::99"
+        self.assertEqual(
+            cobbler.get_next_server_addresses(machine),
+            ("192.0.2.99", "2001:db8::99"),
+        )
+
+    def test_get_next_server_addresses_unset(self) -> None:
+        """Without any server the addresses are empty strings (reset in Cobbler)."""
+        machine = mock.NonCallableMagicMock(spec_set=Machine)
+        machine.tftp_server = None
+        machine.fqdn_domain.tftp_server = None
+        machine.reserved_next_server_v4 = None
+        machine.reserved_next_server_v6 = None
+        self.assertEqual(cobbler.get_next_server_addresses(machine), ("", ""))
+
     def test_cobbler_deploy(self) -> None:
         # Arrange
         domain = Domain.objects.get(name="orthos2.test")
@@ -227,7 +260,8 @@ class CobblerMethodTests(TestCase):
             self.assertEqual(mock_get_profile_handle.call_count, 1)
             mock_get_profile_handle.assert_any_call("default_profile")
             self.assertEqual(mock_system_new.call_count, 1)
-            self.assertEqual(mock_system_modify.call_count, 5)
+            # name, profile, filename, kernel_options and both next server families
+            self.assertEqual(mock_system_modify.call_count, 6)
             self.assertEqual(mock_system_save.call_count, 1)
             self.assertEqual(mock_add_interface.call_count, 1)
             self.assertEqual(mock_add_bmc.call_count, 1)
@@ -235,6 +269,13 @@ class CobblerMethodTests(TestCase):
             self.assertEqual(mock_add_serial.call_count, 1)
             mock_system_modify.assert_any_call(
                 mock.ANY, ["profile"], "profile-uid", server._token
+            )
+            next_server_v4, next_server_v6 = cobbler.get_next_server_addresses(testsys)
+            mock_system_modify.assert_any_call(
+                mock.ANY, ["tftp", "next_server_v4"], next_server_v4, server._token
+            )
+            mock_system_modify.assert_any_call(
+                mock.ANY, ["tftp", "next_server_v6"], next_server_v6, server._token
             )
 
     def test_cobbler_add_network_interfaces(self) -> None:

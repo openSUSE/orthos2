@@ -17,6 +17,7 @@ from typing import (
     List,
     Optional,
     ParamSpec,
+    Tuple,
     TypeVar,
 )
 
@@ -72,6 +73,22 @@ def get_tftp_server(machine: "Machine") -> Optional["Machine"]:
     else:
         server = None
     return server
+
+
+def get_next_server_addresses(machine: "Machine") -> Tuple[str, str]:
+    """
+    Return the (IPv4, IPv6) next server addresses for the DHCP record, empty strings if unset.
+
+    Per address family: reservation override > Machine TFTP server > Domain TFTP server
+    """
+    tftp_server = get_tftp_server(machine)
+    v4 = machine.reserved_next_server_v4 or (
+        tftp_server.ip_address_v4 if tftp_server else None
+    )
+    v6 = machine.reserved_next_server_v6 or (
+        tftp_server.ip_address_v6 if tftp_server else None
+    )
+    return v4 or "", v6 or ""
 
 
 def get_filename(machine: "Machine") -> Optional[str]:
@@ -225,7 +242,6 @@ class CobblerServer:
         if not self._xmlrpc_server.has_item("profile", default_profile, self._token):
             raise CobblerException("default profile didn't exist on cobbler server")
         default_profile_uid = self._get_profile_uid(default_profile)
-        tftp_server = get_tftp_server(machine)
         kernel_options = machine.kernel_options if machine.kernel_options else ""
 
         if save == CobblerSaveModes.NEW:
@@ -257,22 +273,15 @@ class CobblerServer:
         self._xmlrpc_server.modify_system(
             object_id, ["filename"], get_filename(machine) or "", self._token
         )
-        if tftp_server:
-            # Cobbler >=4.0.0 nests next_server_v4/v6 under "tftp".
-            if tftp_server.ip_address_v4:
-                self._xmlrpc_server.modify_system(
-                    object_id,
-                    ["tftp", "next_server_v4"],
-                    tftp_server.ip_address_v4,
-                    self._token,
-                )
-            if tftp_server.ip_address_v6:
-                self._xmlrpc_server.modify_system(
-                    object_id,
-                    ["tftp", "next_server_v6"],
-                    tftp_server.ip_address_v6,
-                    self._token,
-                )
+        # Cobbler >=4.0.0 nests next_server_v4/v6 under "tftp". Always write both so that an
+        # override which ended (e.g. reservation released) is reset to the Cobbler default.
+        next_server_v4, next_server_v6 = get_next_server_addresses(machine)
+        self._xmlrpc_server.modify_system(
+            object_id, ["tftp", "next_server_v4"], next_server_v4, self._token
+        )
+        self._xmlrpc_server.modify_system(
+            object_id, ["tftp", "next_server_v6"], next_server_v6, self._token
+        )
         if old_machine_has_bmc and not machine.has_bmc():
             self.remove_bmc(machine.fqdn, save)
         if machine.has_bmc():

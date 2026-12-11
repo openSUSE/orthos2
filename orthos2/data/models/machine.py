@@ -1,4 +1,5 @@
 import datetime
+import ipaddress
 import logging
 import re
 import uuid
@@ -77,6 +78,45 @@ if TYPE_CHECKING:
 logger = logging.getLogger("models")
 P = ParamSpec("P")
 R = TypeVar("R")
+
+
+def validate_reserved_next_server(
+    value: Optional[str], version: int, domain: Optional[Domain]
+) -> Optional[str]:
+    """
+    Validate a reservation next-server override and return it normalized (or None if empty).
+
+    :param value: The address entered by the user.
+    :param version: IP version (4 or 6) the address must belong to.
+    :param domain: The machine's domain; the address family must be enabled there.
+    :raises ReserveException: If the address is invalid or the family isn't available.
+    """
+    if value is None or not str(value).strip():
+        return None
+    try:
+        address = ipaddress.ip_address(str(value).strip())
+    except ValueError:
+        raise ReserveException(
+            "'{}' is not a valid IPv{} address.".format(value, version)
+        )
+    if address.version != version:
+        raise ReserveException("'{}' is not an IPv{} address.".format(value, version))
+    if (
+        address.is_unspecified
+        or address.is_loopback
+        or address.is_multicast
+        or address.is_link_local
+    ):
+        raise ReserveException(
+            "'{}' is not usable as a next server address.".format(value)
+        )
+    if domain is not None and not (
+        domain.enable_v4 if version == 4 else domain.enable_v6
+    ):
+        raise ReserveException(
+            "IPv{} is not enabled in the network of this machine.".format(version)
+        )
+    return str(address)
 
 
 def validate_dns(value: str) -> None:
@@ -422,6 +462,28 @@ class Machine(models.Model):
 
     reserved_permanently: "models.BooleanField[bool, bool]" = models.BooleanField(
         default=False
+    )
+
+    reserved_next_server_v4: (
+        "models.GenericIPAddressField[Optional[str], Optional[str]]"
+    ) = models.GenericIPAddressField(
+        "Next server (IPv4)",
+        protocol="IPv4",
+        null=True,
+        blank=True,
+        help_text="Overrides the DHCP next server (IPv4) for the duration of the reservation."
+        " Reset on release.",
+    )
+
+    reserved_next_server_v6: (
+        "models.GenericIPAddressField[Optional[str], Optional[str]]"
+    ) = models.GenericIPAddressField(
+        "Next server (IPv6)",
+        protocol="IPv6",
+        null=True,
+        blank=True,
+        help_text="Overrides the DHCP next server (IPv6) for the duration of the reservation."
+        " Reset on release.",
     )
 
     device_type: "OptionalDeviceTypeForeignKey" = models.ForeignKey(
@@ -1073,6 +1135,11 @@ class Machine(models.Model):
                     self.architecture != self._original.architecture,
                     self.dhcp_filename != self._original.dhcp_filename,
                     self.kernel_options != self._original.kernel_options,
+                    self.tftp_server != self._original.tftp_server,
+                    self.reserved_next_server_v4
+                    != self._original.reserved_next_server_v4,
+                    self.reserved_next_server_v6
+                    != self._original.reserved_next_server_v6,
                 ]
             ):
                 sync_dhcp = True
@@ -1360,8 +1427,15 @@ class Machine(models.Model):
         until: Optional[datetime.date],
         user: Optional["User"] = None,
         reserve_for_user: Optional["User"] = None,
+        next_server_v4: Optional[str] = None,
+        next_server_v6: Optional[str] = None,
     ) -> None:
-        """Reserve machine. Pass until=None for a permanent reservation (superusers only)."""
+        """
+        Reserve machine. Pass until=None for a permanent reservation (superusers only).
+
+        The optional next server addresses override the DHCP next server for the duration of the
+        reservation; empty values reset to the default (machine/domain TFTP server).
+        """
         from .reservationhistory import ReservationHistory
 
         from orthos2.taskmanager import tasks
@@ -1377,6 +1451,13 @@ class Machine(models.Model):
 
         if until is None and not user.is_superuser:  # type: ignore
             raise ReserveException("Permanent reservation is not allowed.")
+
+        next_server_v4 = validate_reserved_next_server(
+            next_server_v4, 4, self.fqdn_domain
+        )
+        next_server_v6 = validate_reserved_next_server(
+            next_server_v6, 6, self.fqdn_domain
+        )
 
         # add to history if a superuser takes over the reservation
         if self.reserved_by and (self.reserved_by not in {user, reserve_for_user}):
@@ -1394,6 +1475,9 @@ class Machine(models.Model):
         if not self.reserved_at:
             self.reserved_at = timezone.now()
             extension = False
+
+        self.reserved_next_server_v4 = next_server_v4
+        self.reserved_next_server_v6 = next_server_v6
 
         self.reserved_permanently = until is None
         if until is None:
@@ -1443,6 +1527,8 @@ class Machine(models.Model):
         self.reserved_at = None
         self.reserved_until = None
         self.reserved_permanently = False
+        self.reserved_next_server_v4 = None
+        self.reserved_next_server_v6 = None
 
         self.save()
         reservationhistory.save()
