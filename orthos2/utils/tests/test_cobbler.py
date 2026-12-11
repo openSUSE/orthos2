@@ -1,6 +1,6 @@
 import logging
 import xmlrpc.client
-from typing import Any, List
+from typing import Any, Dict, List
 from unittest import mock
 
 from django.test import TestCase
@@ -140,14 +140,15 @@ class CobblerMethodTests(TestCase):
         # Fixture's Architecture has no default_profile set; the method requires a truthy one.
         testsys.architecture.default_profile = "default_profile"
 
-        # has_item: True for the profile check, False for the interface check
-        has_item_responses = [True, False]
         with (
             mock.patch.object(
-                server._xmlrpc_server,  # type: ignore
-                "has_item",
-                side_effect=has_item_responses,
+                server._xmlrpc_server, "has_item", return_value=True  # type: ignore
             ) as mock_has_item,
+            mock.patch.object(
+                server._xmlrpc_server,  # type: ignore
+                "find_network_interface",
+                return_value=[],
+            ) as mock_intf_find,
             mock.patch.object(
                 server._xmlrpc_server,  # type: ignore
                 "get_profile_handle",
@@ -178,7 +179,9 @@ class CobblerMethodTests(TestCase):
         ):
             server.add_remote_power_device(testsys, save=cobbler.CobblerSaveModes.NEW)
 
-            self.assertEqual(mock_has_item.call_count, 2)
+            # Only the profile check, interfaces are looked up through the system
+            self.assertEqual(mock_has_item.call_count, 1)
+            self.assertEqual(mock_intf_find.call_count, 1)
             self.assertEqual(mock_get_profile_handle.call_count, 1)
             mock_get_profile_handle.assert_any_call("default_profile")
             self.assertEqual(mock_system_new.call_count, 1)
@@ -288,8 +291,10 @@ class CobblerMethodTests(TestCase):
 
         with (
             mock.patch.object(
-                server._xmlrpc_server, "has_item", return_value=False  # type: ignore
-            ) as mock_has_item,
+                server._xmlrpc_server,  # type: ignore
+                "find_network_interface",
+                return_value=[],
+            ) as mock_intf_find,
             mock.patch.object(
                 server._xmlrpc_server,  # type: ignore
                 "new_network_interface",
@@ -314,7 +319,7 @@ class CobblerMethodTests(TestCase):
             #     modify x5 (name,mac,ipv4,ipv6,management),
             #     save x1
             #   NI pk=4 (non-primary, no mac): skipped
-            self.assertEqual(mock_has_item.call_count, 2)
+            self.assertEqual(mock_intf_find.call_count, 2)
             self.assertEqual(mock_intf_new.call_count, 2)
             self.assertEqual(mock_intf_modify.call_count, 11)
             self.assertEqual(mock_intf_save.call_count, 2)
@@ -327,6 +332,146 @@ class CobblerMethodTests(TestCase):
                 mock.ANY, ["name"], "testsys.orthos2.test-1", server._token
             )
 
+    def _legacy_interface_server(
+        self, existing: List[Dict[str, Any]]
+    ) -> cobbler.CobblerServer:
+        domain = Domain.objects.get(name="orthos2.test")
+        domain.cobbler_server = Machine.objects.get(fqdn="cobbler.orthos2.test")
+        server = cobbler.CobblerServer(domain)
+        server._xmlrpc_server = mock.MagicMock()  # type: ignore
+        server._xmlrpc_server.find_network_interface.return_value = existing  # type: ignore
+        server._xmlrpc_server.new_network_interface.return_value = "new-uid"  # type: ignore
+        return server
+
+    def test_cobbler_add_network_interfaces_reuses_legacy_interface(self) -> None:
+        """
+        Interfaces from Cobbler 3.3.x are named "default"/"<idx>". They must be renamed instead of duplicated,
+        otherwise setting the MAC address conflicts with the old interface.
+        """
+        # Arrange
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        primary = testsys.networkinterfaces.get(primary=True)
+        server = self._legacy_interface_server(
+            [
+                {
+                    "uid": "legacy-uid",
+                    "name": "default",
+                    "mac_address": primary.mac_address.lower(),
+                }
+            ]
+        )
+
+        # Act
+        server.add_network_interfaces(testsys, "system-uid")
+
+        # Assert
+        xmlrpc_server: mock.MagicMock = server._xmlrpc_server  # type: ignore
+        xmlrpc_server.find_network_interface.assert_any_call(
+            {"system_uid": "system-uid"}, True, False, server._token
+        )
+        # Only the non-primary interface is new
+        xmlrpc_server.new_network_interface.assert_called_once_with(
+            "system-uid", server._token
+        )
+        xmlrpc_server.remove_network_interface.assert_not_called()
+        xmlrpc_server.modify_network_interface.assert_any_call(
+            "legacy-uid", ["name"], "testsys.orthos2.test-default", server._token
+        )
+        xmlrpc_server.save_network_interface.assert_any_call(
+            "legacy-uid", True, True, "bypass", server._token
+        )
+
+    def test_cobbler_add_network_interfaces_reuses_current_name(self) -> None:
+        # Arrange
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        server = self._legacy_interface_server(
+            [
+                {
+                    "uid": "current-uid",
+                    "name": "testsys.orthos2.test-default",
+                    "mac_address": "",
+                }
+            ]
+        )
+
+        # Act
+        server.add_network_interfaces(testsys, "system-uid")
+
+        # Assert
+        xmlrpc_server: mock.MagicMock = server._xmlrpc_server  # type: ignore
+        xmlrpc_server.save_network_interface.assert_any_call(
+            "current-uid", True, True, "bypass", server._token
+        )
+
+    def test_cobbler_add_network_interfaces_removes_stale_duplicates(self) -> None:
+        # Arrange
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        primary = testsys.networkinterfaces.get(primary=True)
+        server = self._legacy_interface_server(
+            [
+                {
+                    "uid": "current-uid",
+                    "name": "testsys.orthos2.test-default",
+                    "mac_address": "00:00:00:00:00:01",
+                },
+                {
+                    "uid": "stale-legacy-uid",
+                    "name": "default",
+                    "mac_address": primary.mac_address,
+                },
+                {
+                    "uid": "stale-mac-uid",
+                    "name": "other",
+                    "mac_address": primary.mac_address.lower(),
+                },
+                {
+                    "uid": "unrelated-uid",
+                    "name": "testsys-sp.orthos2.test-bmc",
+                    "mac_address": "00:00:00:00:00:02",
+                },
+            ]
+        )
+
+        # Act
+        server.add_network_interfaces(testsys, "system-uid")
+
+        # Assert
+        xmlrpc_server: mock.MagicMock = server._xmlrpc_server  # type: ignore
+        removed = [
+            call.args[0]
+            for call in xmlrpc_server.remove_network_interface.call_args_list
+        ]
+        self.assertEqual(sorted(removed), ["stale-legacy-uid", "stale-mac-uid"])
+        xmlrpc_server.save_network_interface.assert_any_call(
+            "current-uid", True, True, "bypass", server._token
+        )
+
+    def test_cobbler_add_bmc_reuses_legacy_interface(self) -> None:
+        # Arrange
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        server = self._legacy_interface_server(
+            [
+                {
+                    "uid": "legacy-bmc-uid",
+                    "name": f"{testsys.bmc.fqdn}-bmc",
+                    "mac_address": testsys.bmc.mac.lower(),
+                }
+            ]
+        )
+
+        # Act
+        server.add_bmc(testsys, "system-uid")
+
+        # Assert
+        xmlrpc_server: mock.MagicMock = server._xmlrpc_server  # type: ignore
+        xmlrpc_server.new_network_interface.assert_not_called()
+        xmlrpc_server.modify_network_interface.assert_any_call(
+            "legacy-bmc-uid", ["name"], "testsys.orthos2.test-bmc", server._token
+        )
+        xmlrpc_server.save_network_interface.assert_called_once_with(
+            "legacy-bmc-uid", True, True, "bypass", server._token
+        )
+
     def test_cobbler_add_bmc(self) -> None:
         # Arrange
         domain = Domain.objects.get(name="orthos2.test")
@@ -336,8 +481,10 @@ class CobblerMethodTests(TestCase):
 
         with (
             mock.patch.object(
-                server._xmlrpc_server, "has_item", return_value=False  # type: ignore
-            ) as mock_has_item,
+                server._xmlrpc_server,  # type: ignore
+                "find_network_interface",
+                return_value=[],
+            ) as mock_intf_find,
             mock.patch.object(
                 server._xmlrpc_server,  # type: ignore
                 "new_network_interface",
@@ -352,7 +499,7 @@ class CobblerMethodTests(TestCase):
         ):
             server.add_bmc(testsys, "system::testsys.orthos2.test")
 
-            self.assertEqual(mock_has_item.call_count, 1)
+            self.assertEqual(mock_intf_find.call_count, 1)
             self.assertEqual(mock_intf_new.call_count, 1)
             # name, interface_type, mac_address, dns.name (the fixture BMC has no IPs)
             self.assertEqual(mock_intf_modify.call_count, 4)
@@ -610,22 +757,77 @@ class CobblerMethodTests(TestCase):
 
         with (
             mock.patch.object(
-                server._xmlrpc_server, "has_item", return_value=True  # type: ignore
-            ) as mock_has_item,
+                server._xmlrpc_server,  # type: ignore
+                "get_system_handle",
+                return_value="system-uid",
+            ) as mock_system_handle,
             mock.patch.object(
                 server._xmlrpc_server,  # type: ignore
-                "get_network_interface_handle",
-                return_value="intf-uid",
-            ) as mock_intf_handle,
+                "find_network_interface",
+                return_value=[
+                    {
+                        "uid": "intf-uid",
+                        "name": "testsys.orthos2.test-bmc",
+                        "interface_type": "bmc",
+                    },
+                    {"uid": "default-uid", "name": "testsys.orthos2.test-default"},
+                ],
+            ),
             mock.patch.object(
                 server._xmlrpc_server, "remove_network_interface"  # type: ignore
             ) as mock_intf_remove,
         ):
             server.remove_bmc("testsys.orthos2.test")
 
-            self.assertEqual(mock_has_item.call_count, 1)
-            mock_intf_handle.assert_called_once_with("testsys.orthos2.test-bmc")
+            mock_system_handle.assert_called_once_with("testsys.orthos2.test")
             mock_intf_remove.assert_called_once_with("intf-uid", server._token)
+
+    def test_cobbler_remove_bmc_legacy_name(self) -> None:
+        # Arrange
+        domain = Domain.objects.get(name="orthos2.test")
+        domain.cobbler_server = Machine.objects.get(fqdn="cobbler.orthos2.test")
+        server = cobbler.CobblerServer(domain)
+
+        with (
+            mock.patch.object(
+                server._xmlrpc_server,  # type: ignore
+                "get_system_handle",
+                return_value="system-uid",
+            ),
+            mock.patch.object(
+                server._xmlrpc_server,  # type: ignore
+                "find_network_interface",
+                return_value=[
+                    {"uid": "intf-uid", "name": "testsys-sp.orthos2.test-bmc"}
+                ],
+            ),
+            mock.patch.object(
+                server._xmlrpc_server, "remove_network_interface"  # type: ignore
+            ) as mock_intf_remove,
+        ):
+            server.remove_bmc("testsys.orthos2.test")
+
+            mock_intf_remove.assert_called_once_with("intf-uid", server._token)
+
+    def test_cobbler_remove_bmc_unknown_system(self) -> None:
+        # Arrange
+        domain = Domain.objects.get(name="orthos2.test")
+        domain.cobbler_server = Machine.objects.get(fqdn="cobbler.orthos2.test")
+        server = cobbler.CobblerServer(domain)
+
+        with (
+            mock.patch.object(
+                server._xmlrpc_server,  # type: ignore
+                "get_system_handle",
+                return_value="~",
+            ),
+            mock.patch.object(
+                server._xmlrpc_server, "remove_network_interface"  # type: ignore
+            ) as mock_intf_remove,
+        ):
+            server.remove_bmc("testsys.orthos2.test")
+
+            mock_intf_remove.assert_not_called()
 
     def test_cobbler_remove_serial_console(self) -> None:
         # Arrange

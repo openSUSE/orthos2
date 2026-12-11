@@ -248,9 +248,11 @@ class CobblerServer:
             object_id = self._xmlrpc_server.new_system(self._token)
         else:
             object_id = self._xmlrpc_server.get_system_handle(machine.fqdn)
+            if not isinstance(object_id, str):
+                raise TypeError("Cobbler System ID must be a string!")
             old_machine_dict = self._get_cobbler_datastructure(machine)
-            old_machine_has_bmc = self._xmlrpc_server.has_item(  # type: ignore
-                "network_interface", f"{machine.fqdn}-bmc", self._token
+            old_machine_has_bmc = (
+                len(self._find_bmc_interfaces(object_id, machine.fqdn)) > 0
             )
             if (
                 old_machine_dict.get("serial_device", -1) > -1
@@ -303,6 +305,124 @@ class CobblerServer:
                 object_id, True, True, save.value, self._token
             )
 
+    def _list_system_interfaces(self, object_id: str) -> List[Dict[str, Any]]:
+        """
+        Get all network interfaces that are attached to a Cobbler system.
+
+        Interface names are only unique per system in Cobbler >=4.0.0, so interfaces must be looked up through
+        the owning system and not through a global name search.
+
+        :param object_id: UID of the Cobbler system object.
+        :returns: The interfaces as dictionaries. Empty for systems that were not saved yet.
+        """
+        interfaces = self._xmlrpc_server.find_network_interface(
+            {"system_uid": object_id}, True, False, self._token
+        )
+        if not isinstance(interfaces, list):
+            raise TypeError(
+                "Cobbler Server returned incorrect data type for network interface search"
+            )
+        return [intf for intf in interfaces if isinstance(intf, dict)]
+
+    @staticmethod
+    def _split_interfaces(
+        interfaces: List[Dict[str, Any]],
+        name: str,
+        legacy_names: Iterable[str],
+        mac: Optional[str],
+    ) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+        """
+        Pick the existing interface that represents the wanted one and the stale duplicates of it.
+
+        Interfaces that were created by Orthos 2 for Cobbler 3.3.x are named ``default`` or ``<idx>`` while the
+        current scheme is ``<fqdn>-default`` or ``<fqdn>-<idx>``. The interface to keep is searched by its current
+        name first, then by its legacy names and last by its MAC address. All other interfaces that carry the same
+        MAC address or a legacy name are stale duplicates.
+
+        :param interfaces: The interfaces of the system.
+        :param name: The current name of the interface.
+        :param legacy_names: The names the interface was known under in the past.
+        :param mac: The MAC address of the interface.
+        :returns: The interface to keep (or None) and the stale duplicates.
+        """
+        legacy = set(legacy_names)
+        normalized_mac = mac.lower() if mac else ""
+
+        def mac_matches(intf: Dict[str, Any]) -> bool:
+            return bool(normalized_mac) and (
+                str(intf.get("mac_address", "")).lower() == normalized_mac
+            )
+
+        kept = next((i for i in interfaces if i.get("name") == name), None)
+        if kept is None:
+            kept = next((i for i in interfaces if i.get("name") in legacy), None)
+        if kept is None:
+            kept = next((i for i in interfaces if mac_matches(i)), None)
+        if kept is None:
+            return None, []
+        stale = [
+            i
+            for i in interfaces
+            if i is not kept
+            and (i.get("name") == name or i.get("name") in legacy or mac_matches(i))
+        ]
+        return kept, stale
+
+    def _find_bmc_interfaces(self, object_id: str, fqdn: str) -> List[Dict[str, Any]]:
+        """
+        Get the BMC interfaces of a Cobbler system, including ones that carry a legacy name.
+
+        :param object_id: UID of the Cobbler system object.
+        :param fqdn: FQDN of the machine.
+        :returns: The BMC interfaces as dictionaries.
+        """
+        return [
+            intf
+            for intf in self._list_system_interfaces(object_id)
+            if intf.get("interface_type") == "bmc"
+            or str(intf.get("name", "")).endswith("-bmc")
+            or intf.get("name") in ("bmc", f"{fqdn}-bmc")
+        ]
+
+    def _prepare_interface(
+        self,
+        object_id: str,
+        name: str,
+        legacy_names: Iterable[str],
+        mac: Optional[str],
+    ) -> Tuple[str, str]:
+        """
+        Get the handle of the Cobbler interface that should be written, creating it if it doesn't exist.
+
+        An existing interface (also one with a legacy name, see :meth:`_split_interfaces`) is reused and stale
+        duplicates are removed beforehand, so that setting the MAC address doesn't conflict with them.
+
+        :param object_id: UID of the Cobbler system object.
+        :param name: The name the interface should have afterwards.
+        :param legacy_names: The names the interface was known under in the past.
+        :param mac: The MAC address of the interface.
+        :returns: The interface handle and the save mode ("new" or "bypass").
+        """
+        kept, stale = self._split_interfaces(
+            self._list_system_interfaces(object_id), name, legacy_names, mac
+        )
+        for stale_intf in stale:
+            logger.warning(
+                "Removing stale Cobbler interface %s (%s) of system %s",
+                stale_intf.get("name"),
+                stale_intf.get("uid"),
+                object_id,
+            )
+            self._xmlrpc_server.remove_network_interface(
+                stale_intf.get("uid"), self._token
+            )
+        if kept is not None:
+            return str(kept.get("uid")), "bypass"
+        intf_handle = self._xmlrpc_server.new_network_interface(object_id, self._token)
+        if not isinstance(intf_handle, str):
+            raise TypeError("Cobbler Server returned incorrect data type for interface")
+        return intf_handle, "new"
+
     @login_required
     def add_network_interfaces(
         self,
@@ -335,18 +455,12 @@ class CobblerServer:
                 f"{machine.fqdn}-default" if intf.primary else f"{machine.fqdn}-{idx}"
             )
 
-            if self._xmlrpc_server.has_item(
-                "network_interface", intf_name, self._token
-            ):
-                intf_handle = self._xmlrpc_server.get_network_interface_handle(
-                    intf_name
-                )
-                edit_mode = "bypass"
-            else:
-                intf_handle = self._xmlrpc_server.new_network_interface(
-                    object_id, self._token
-                )
-                edit_mode = "new"
+            intf_handle, edit_mode = self._prepare_interface(
+                object_id,
+                intf_name,
+                ["default"] if intf.primary else [str(idx)],
+                intf.mac_address,
+            )
 
             self._xmlrpc_server.modify_network_interface(
                 intf_handle, ["name"], intf_name, self._token
@@ -390,16 +504,9 @@ class CobblerServer:
         bmc = machine.bmc
         bmc_intf_name = f"{machine.fqdn}-bmc"
 
-        if self._xmlrpc_server.has_item(
-            "network_interface", bmc_intf_name, self._token
-        ):
-            bmc_handle = self._xmlrpc_server.get_network_interface_handle(bmc_intf_name)
-            edit_mode = "bypass"
-        else:
-            bmc_handle = self._xmlrpc_server.new_network_interface(
-                object_id, self._token
-            )
-            edit_mode = "new"
+        bmc_handle, edit_mode = self._prepare_interface(
+            object_id, bmc_intf_name, ["bmc", f"{bmc.fqdn}-bmc"], bmc.mac
+        )
 
         self._xmlrpc_server.modify_network_interface(
             bmc_handle, ["name"], bmc_intf_name, self._token
@@ -582,14 +689,9 @@ class CobblerServer:
 
         intf_name = f"{device.fqdn}-default"
 
-        if self._xmlrpc_server.has_item("network_interface", intf_name, self._token):
-            intf_handle = self._xmlrpc_server.get_network_interface_handle(intf_name)
-            edit_mode = "bypass"
-        else:
-            intf_handle = self._xmlrpc_server.new_network_interface(
-                object_id, self._token
-            )
-            edit_mode = "new"
+        intf_handle, edit_mode = self._prepare_interface(
+            object_id, intf_name, ["default"], device.mac
+        )
 
         self._xmlrpc_server.modify_network_interface(
             intf_handle, ["name"], intf_name, self._token
@@ -795,13 +897,14 @@ class CobblerServer:
         :param fqdn: FQDN of the machine whose BMC interface should be removed.
         :param save: Unused; kept for API compatibility.
         """
-        bmc_intf_name = f"{fqdn}-bmc"
-        if self._xmlrpc_server.has_item(
-            "network_interface", bmc_intf_name, self._token
-        ):
+        system_handle = self._xmlrpc_server.get_system_handle(fqdn)
+        if not isinstance(system_handle, str) or system_handle in ("", "~"):
+            return
+        for bmc_intf in self._find_bmc_interfaces(system_handle, fqdn):
             # remove_network_interface() needs the uid handle, not the name.
-            bmc_handle = self._xmlrpc_server.get_network_interface_handle(bmc_intf_name)
-            self._xmlrpc_server.remove_network_interface(bmc_handle, self._token)
+            self._xmlrpc_server.remove_network_interface(
+                bmc_intf.get("uid"), self._token
+            )
 
     @login_required
     def remove_serial_console(
