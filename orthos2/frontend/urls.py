@@ -152,6 +152,11 @@ urlpatterns = [
         name="edit_bmc",
     ),
     path(
+        "bmc/make-primary/<int:pk>/",
+        views.MakeBMCPrimary.as_view(),
+        name="make_bmc_primary",
+    ),
+    path(
         "bmc/delete/<int:pk>/",
         views.DeleteBMC.as_view(),
         name="delete_bmc",

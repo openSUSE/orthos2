@@ -3,7 +3,7 @@ All views that are related to "/machine".
 """
 
 import logging
-from typing import TYPE_CHECKING, Any, Dict, Set, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Set, Union
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -19,7 +19,7 @@ from django.http import (
 )
 from django.shortcuts import get_object_or_404, redirect, render  # type: ignore
 from django.urls import reverse_lazy
-from django.views.generic import CreateView, DeleteView, UpdateView
+from django.views.generic import CreateView, DeleteView, UpdateView, View
 
 from orthos2.data.models import (
     BMC,
@@ -108,7 +108,11 @@ def networkinterfaces(request: HttpRequest, id: int) -> HttpResponse:
         return render(
             request,
             "frontend/machines/detail/networkinterfaces.html",
-            {"machine": machine, "title": "Network Interfaces"},
+            {
+                "machine": machine,
+                "bmcs": machine.bmcs.order_by("-primary", "pk"),
+                "title": "Network Interfaces",
+            },
         )
     except Machine.DoesNotExist:
         raise Http404("Machine does not exist")
@@ -534,10 +538,14 @@ def machine_netboxcomparision(
         machine_run = machine.netboxorthoscomparisionruns.latest("compare_timestamp")
     else:
         machine_run = None
-    if machine.has_bmc() and machine.bmc.netboxorthoscomparisionruns.count() > 0:
-        bmc_run = machine.bmc.netboxorthoscomparisionruns.latest("compare_timestamp")
-    else:
-        bmc_run = None
+    bmc_runs: List[Dict[str, Any]] = []
+    for bmc in machine.bmcs.order_by("-primary", "pk"):
+        bmc_run = (
+            bmc.netboxorthoscomparisionruns.latest("compare_timestamp")
+            if bmc.netboxorthoscomparisionruns.exists()
+            else None
+        )
+        bmc_runs.append({"bmc": bmc, "run": bmc_run})
     network_interface_run: Dict[str, NetboxOrthosComparisionRun] = {}
     for intf in machine.networkinterfaces.all():
         network_interface_runs = NetboxOrthosComparisionRun.objects.filter(
@@ -555,7 +563,7 @@ def machine_netboxcomparision(
         {
             "machine": machine,
             "title": "Netbox Comparison",
-            "bmc_run": bmc_run if machine.has_bmc() else None,
+            "bmc_runs": bmc_runs,
             "network_interface_run": network_interface_run,
             "machine_run": machine_run,
         },
@@ -765,6 +773,18 @@ class BMCDetailedEdit(SuperuserRequiredMixin, UpdateView):
         context["title"] = "Edit BMC for {}".format(self.object.machine.fqdn)
         context["action"] = "edit"
         return context
+
+
+class MakeBMCPrimary(SuperuserRequiredMixin, View):
+    """Make a BMC the primary BMC of its machine (POST only)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponseRedirect:
+        bmc = get_object_or_404(BMC, pk=pk)
+        bmc.make_primary()
+        messages.success(request, "{} is now the primary BMC.".format(bmc.fqdn))
+        return redirect("frontend:networkinterfaces", id=bmc.machine_id)
 
 
 class DeleteBMC(SuperuserRequiredMixin, DeleteView):  # type: ignore

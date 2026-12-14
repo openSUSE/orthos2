@@ -55,7 +55,7 @@
 
   <div class="title d-flex align-items-center">
     <h5>Management Interfaces</h5>
-    {% if request.user.is_superuser and not machine.bmc %}
+    {% if request.user.is_superuser %}
       <a
         class="btn btn-success btn-sm ms-auto"
         href="{% url 'frontend:new_bmc' machine.pk %}"
@@ -64,40 +64,56 @@
     {% endif %}
   </div>
 
-  {% if machine.bmc %}
+  {% if bmcs %}
     <table class="table table-bordered small">
       <thead class="thead-default text-start">
         <th width="200px">MAC Address</th>
+        <th width="70px">Primary</th>
         <th>BMC</th>
         {% if request.user.is_superuser %}<th></th>{% endif %}
       </thead>
       <tbody>
-        <tr>
-          <td>{{ machine.bmc.mac }}</td>
-          <td>
-            {{ machine.bmc.fqdn }}
-            <small
-              >(<a href="http://{{ machine.bmc.fqdn }}">http</a>|<a
-                href="https://{{ machine.bmc.fqdn }}"
-                >https</a
-              >)</small
-            >
-          </td>
-          {% if request.user.is_superuser %}
+        {% for bmc in bmcs %}
+          <tr>
+            <td>{{ bmc.mac }}</td>
+            <td>{{ bmc.primary|boolean_image:15|safe }}</td>
             <td>
-              <a
-                class="btn btn-warning btn-sm"
-                href="{% url 'frontend:edit_bmc' machine.bmc.pk %}"
-                >Edit</a
-              >
-              <a
-                class="btn btn-danger btn-sm"
-                href="{% url 'frontend:delete_bmc' machine.bmc.pk %}"
-                >Delete</a
+              {{ bmc.fqdn }}
+              <small
+                >(<a href="http://{{ bmc.fqdn }}">http</a>|<a
+                  href="https://{{ bmc.fqdn }}"
+                  >https</a
+                >)</small
               >
             </td>
-          {% endif %}
-        </tr>
+            {% if request.user.is_superuser %}
+              <td>
+                <a
+                  class="btn btn-warning btn-sm"
+                  href="{% url 'frontend:edit_bmc' bmc.pk %}"
+                  >Edit</a
+                >
+                {% if not bmc.primary %}
+                  <form
+                    class="d-inline"
+                    method="post"
+                    action="{% url 'frontend:make_bmc_primary' bmc.pk %}"
+                  >
+                    {% csrf_token %}
+                    <button class="btn btn-primary btn-sm" type="submit">
+                      Make primary
+                    </button>
+                  </form>
+                {% endif %}
+                <a
+                  class="btn btn-danger btn-sm"
+                  href="{% url 'frontend:delete_bmc' bmc.pk %}"
+                  >Delete</a
+                >
+              </td>
+            {% endif %}
+          </tr>
+        {% endfor %}
       </tbody>
     </table>
   {% endif %}
