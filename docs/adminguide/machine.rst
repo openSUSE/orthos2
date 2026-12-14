@@ -200,6 +200,28 @@ The datestampt when the interface was last fetched from NetBox.
 BMC description
 ###############
 
+A machine can have several Baseboard Management Controllers (BMCs), e.g. PowerPC machines with two service processors.
+BMCs are listed in the "Management Interfaces" section of the "Network Interfaces" tab of a machine. Superusers can add
+further BMCs with the "+" button there.
+
+Adding, editing and deleting BMCs, in the web frontend as well as with the ``ADD bmc``/``EDIT bmc``/``DELETE bmc`` API
+commands, is restricted to superusers, because a BMC determines where power actions and their credentials are sent to.
+
+Primary
+=======
+
+Exactly one BMC of a machine is the primary one. The first BMC of a machine becomes the primary BMC automatically. Use
+the "Make primary" button (or the ``primary`` flag of the ``ADD bmc``/``EDIT bmc`` API commands) to promote another
+BMC; the previous primary BMC is demoted. When the primary BMC is deleted, the oldest remaining BMC becomes primary.
+
+Only the primary BMC is used for remote power, the IPMI serial console (``machine.bmc`` in serial console types and
+server configuration templates) and the ``bmc``/``bmc_*`` fields of the API. All BMCs are listed in the ``bmcs`` field
+of the API.
+
+Every BMC is added to Cobbler as an own network interface of type ``bmc``. The primary BMC is named ``<fqdn>-bmc``,
+additional BMCs ``<fqdn>-bmc-<id>``. BMC interfaces in Cobbler that don't belong to a BMC in Orthos2 anymore are
+removed on the next Cobbler update of the machine.
+
 FQDN (required)
 ===============
 
@@ -208,7 +230,8 @@ The fully qualified domain name of the Baseboard Management Controller (BMC).
 MAC Address (required)
 ======================
 
-The physical address of the network interface of the BMC.
+The physical address of the network interface of the BMC. BMCs are matched by their MAC address when they are fetched
+from NetBox.
 
 Username (optional)
 ===================
@@ -290,12 +313,6 @@ Comment
 =======
 
 Free-text comment for this serial console configuration.
-
-BMC description
-###############
-
-Adding, editing and deleting BMCs, in the web frontend as well as with the ``ADD bmc``/``EDIT bmc``/``DELETE bmc`` API
-commands, is restricted to superusers, because a BMC determines where power actions and their credentials are sent to.
 
 REMOTE POWER description
 ########################
