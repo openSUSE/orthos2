@@ -7,6 +7,7 @@ has version 4.0.0 or newer.
 
 import enum
 import logging
+import re
 import time
 import xmlrpc.client  # nosec: B411
 from typing import (
@@ -19,6 +20,7 @@ from typing import (
     List,
     Optional,
     ParamSpec,
+    Set,
     Tuple,
     TypeVar,
 )
@@ -28,7 +30,7 @@ from django.template import Context, Template
 from orthos2.utils.misc import get_hostname
 
 if TYPE_CHECKING:
-    from orthos2.data.models import Domain, Machine, RemotePowerDevice
+    from orthos2.data.models import BMC, Domain, Machine, RemotePowerDevice
 
 logger = logging.getLogger("utils")
 
@@ -390,6 +392,7 @@ class CobblerServer:
             for intf in self._list_system_interfaces(object_id)
             if intf.get("interface_type") == "bmc"
             or str(intf.get("name", "")).endswith("-bmc")
+            or re.search(r"-bmc-\d+$", str(intf.get("name", ""))) is not None
             or intf.get("name") in ("bmc", f"{fqdn}-bmc")
         ]
 
@@ -504,21 +507,49 @@ class CobblerServer:
         save: CobblerSaveModes = CobblerSaveModes.SKIP,
     ) -> None:
         """
-        Add the BMC of the machine to Cobbler as a dedicated network interface item.
+        Add the BMCs of the machine to Cobbler, each as a dedicated network interface item.
+
+        The primary BMC is named ``<fqdn>-bmc``, additional BMCs ``<fqdn>-bmc-<pk>``. BMC interfaces of the Cobbler
+        system that don't belong to any BMC of the machine anymore are removed afterwards.
 
         :param machine: Machine that should be added or updated.
         :param object_id: UID of the Cobbler system object.
         :param save: Unused; kept for API compatibility.
         """
-        bmc = machine.bmc
-        bmc_intf_name = f"{machine.fqdn}-bmc"
+        primary_bmc = machine.bmc
+        if primary_bmc is None:
+            return
+        # The primary BMC goes first: it may take over the "<fqdn>-bmc" interface of a BMC that was primary before.
+        bmcs = sorted(machine.bmcs.all(), key=lambda bmc: bmc.pk != primary_bmc.pk)
+        wanted_names: Set[str] = set()
+        for bmc in bmcs:
+            if bmc.pk == primary_bmc.pk:
+                intf_name = f"{machine.fqdn}-bmc"
+                legacy_names = ["bmc", f"{bmc.fqdn}-bmc"]
+            else:
+                intf_name = f"{machine.fqdn}-bmc-{bmc.pk}"
+                legacy_names = []
+            self._add_bmc_interface(object_id, bmc, intf_name, legacy_names)
+            wanted_names.add(intf_name)
+        self._prune_bmc_interfaces(object_id, machine.fqdn, wanted_names)
 
+    def _add_bmc_interface(
+        self, object_id: str, bmc: "BMC", intf_name: str, legacy_names: List[str]
+    ) -> None:
+        """
+        Create or update the Cobbler network interface of a single BMC.
+
+        :param object_id: UID of the Cobbler system object.
+        :param bmc: The BMC to write.
+        :param intf_name: The name of the interface in Cobbler.
+        :param legacy_names: The names the interface was known under in the past.
+        """
         bmc_handle, edit_mode = self._prepare_interface(
-            object_id, bmc_intf_name, ["bmc", f"{bmc.fqdn}-bmc"], bmc.mac
+            object_id, intf_name, legacy_names, bmc.mac
         )
 
         self._xmlrpc_server.modify_network_interface(
-            bmc_handle, ["name"], bmc_intf_name, self._token
+            bmc_handle, ["name"], intf_name, self._token
         )
         self._xmlrpc_server.modify_network_interface(
             bmc_handle, ["interface_type"], "bmc", self._token
@@ -544,6 +575,29 @@ class CobblerServer:
         self._xmlrpc_server.save_network_interface(
             bmc_handle, True, True, edit_mode, self._token
         )
+
+    def _prune_bmc_interfaces(
+        self, object_id: str, fqdn: str, wanted_names: Set[str]
+    ) -> None:
+        """
+        Remove the BMC interfaces of a Cobbler system that don't belong to a BMC in Orthos 2 anymore.
+
+        :param object_id: UID of the Cobbler system object.
+        :param fqdn: FQDN of the machine.
+        :param wanted_names: The names of the BMC interfaces that should exist.
+        """
+        for bmc_intf in self._find_bmc_interfaces(object_id, fqdn):
+            if bmc_intf.get("name") in wanted_names:
+                continue
+            logger.info(
+                "Removing stale Cobbler BMC interface %s (%s) of system %s",
+                bmc_intf.get("name"),
+                bmc_intf.get("uid"),
+                object_id,
+            )
+            self._xmlrpc_server.remove_network_interface(
+                bmc_intf.get("uid"), self._token
+            )
 
     @login_required
     def add_serial_console(

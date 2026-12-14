@@ -7,6 +7,7 @@ from django.test import TestCase
 
 import orthos2.utils.cobbler as cobbler
 from orthos2.data.models import (
+    BMC,
     Architecture,
     Domain,
     Machine,
@@ -456,12 +457,13 @@ class CobblerMethodTests(TestCase):
     def test_cobbler_add_bmc_reuses_legacy_interface(self) -> None:
         # Arrange
         testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        bmc = testsys.bmcs.get(primary=True)
         server = self._legacy_interface_server(
             [
                 {
                     "uid": "legacy-bmc-uid",
-                    "name": f"{testsys.bmc.fqdn}-bmc",
-                    "mac_address": testsys.bmc.mac.lower(),
+                    "name": f"{bmc.fqdn}-bmc",
+                    "mac_address": bmc.mac.lower(),
                 }
             ]
         )
@@ -506,7 +508,8 @@ class CobblerMethodTests(TestCase):
         ):
             server.add_bmc(testsys, "system::testsys.orthos2.test")
 
-            self.assertEqual(mock_intf_find.call_count, 1)
+            # Once to pick the interface to write, once to prune stale BMC interfaces.
+            self.assertEqual(mock_intf_find.call_count, 2)
             self.assertEqual(mock_intf_new.call_count, 1)
             # name, interface_type, mac_address, dns.name (the fixture BMC has no IPs)
             self.assertEqual(mock_intf_modify.call_count, 4)
@@ -515,6 +518,158 @@ class CobblerMethodTests(TestCase):
             mock_intf_modify.assert_any_call(
                 mock.ANY, ["name"], "testsys.orthos2.test-bmc", server._token
             )
+
+    def _add_second_bmc(self, machine: Machine) -> BMC:
+        second = BMC(
+            machine=machine,
+            fqdn="testsys-sp2.orthos2.test",
+            mac="AA:BB:CC:DD:EE:02",
+            fence_agent=RemotePowerType.objects.get(name="ipmilanplus"),
+            ip_address_v4="192.0.2.42",
+        )
+        second.save()
+        return second
+
+    def test_cobbler_add_bmc_multiple(self) -> None:
+        """
+        Every BMC gets its own Cobbler interface.
+
+        The primary BMC keeps the "<fqdn>-bmc" name, additional ones are named "<fqdn>-bmc-<pk>".
+        """
+        # Arrange
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        second = self._add_second_bmc(testsys)
+        server = self._legacy_interface_server([])
+        xmlrpc_server: mock.MagicMock = server._xmlrpc_server  # type: ignore
+        xmlrpc_server.new_network_interface.side_effect = ["primary-uid", "second-uid"]
+
+        # Act
+        server.add_bmc(testsys, "system-uid")
+
+        # Assert
+        self.assertEqual(xmlrpc_server.new_network_interface.call_count, 2)
+        xmlrpc_server.modify_network_interface.assert_any_call(
+            "primary-uid", ["name"], "testsys.orthos2.test-bmc", server._token
+        )
+        xmlrpc_server.modify_network_interface.assert_any_call(
+            "primary-uid",
+            ["mac_address"],
+            testsys.bmcs.get(primary=True).mac,
+            server._token,
+        )
+        xmlrpc_server.modify_network_interface.assert_any_call(
+            "second-uid",
+            ["name"],
+            f"testsys.orthos2.test-bmc-{second.pk}",
+            server._token,
+        )
+        xmlrpc_server.modify_network_interface.assert_any_call(
+            "second-uid", ["interface_type"], "bmc", server._token
+        )
+        xmlrpc_server.modify_network_interface.assert_any_call(
+            "second-uid", ["mac_address"], second.mac, server._token
+        )
+        xmlrpc_server.modify_network_interface.assert_any_call(
+            "second-uid", ["dns", "name"], second.fqdn, server._token
+        )
+        xmlrpc_server.modify_network_interface.assert_any_call(
+            "second-uid", ["ipv4", "address"], "192.0.2.42", server._token
+        )
+        xmlrpc_server.save_network_interface.assert_any_call(
+            "primary-uid", True, True, "new", server._token
+        )
+        xmlrpc_server.save_network_interface.assert_any_call(
+            "second-uid", True, True, "new", server._token
+        )
+        xmlrpc_server.remove_network_interface.assert_not_called()
+
+    def test_cobbler_add_bmc_prunes_stale_bmc_interfaces(self) -> None:
+        """
+        BMC interfaces in Cobbler whose BMC doesn't exist in Orthos 2 anymore are removed.
+        """
+        # Arrange
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        second = self._add_second_bmc(testsys)
+        server = self._legacy_interface_server(
+            [
+                {
+                    "uid": "primary-uid",
+                    "name": "testsys.orthos2.test-bmc",
+                    "interface_type": "bmc",
+                    "mac_address": testsys.bmcs.get(primary=True).mac.lower(),
+                },
+                {
+                    "uid": "second-uid",
+                    "name": f"testsys.orthos2.test-bmc-{second.pk}",
+                    "interface_type": "bmc",
+                    "mac_address": second.mac.lower(),
+                },
+                {
+                    "uid": "stale-uid",
+                    "name": "testsys.orthos2.test-bmc-9999",
+                    "interface_type": "bmc",
+                    "mac_address": "aa:bb:cc:dd:ee:99",
+                },
+                {
+                    "uid": "default-uid",
+                    "name": "testsys.orthos2.test-default",
+                    "interface_type": "na",
+                    "mac_address": "aa:bb:cc:dd:ee:00",
+                },
+            ]
+        )
+
+        # Act
+        server.add_bmc(testsys, "system-uid")
+
+        # Assert
+        xmlrpc_server: mock.MagicMock = server._xmlrpc_server  # type: ignore
+        xmlrpc_server.new_network_interface.assert_not_called()
+        xmlrpc_server.remove_network_interface.assert_called_once_with(
+            "stale-uid", server._token
+        )
+        xmlrpc_server.save_network_interface.assert_any_call(
+            "primary-uid", True, True, "bypass", server._token
+        )
+        xmlrpc_server.save_network_interface.assert_any_call(
+            "second-uid", True, True, "bypass", server._token
+        )
+
+    def test_cobbler_add_bmc_without_bmc(self) -> None:
+        # Arrange
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        testsys.bmcs.all().delete()
+        server = self._legacy_interface_server([])
+
+        # Act
+        server.add_bmc(testsys, "system-uid")
+
+        # Assert
+        xmlrpc_server: mock.MagicMock = server._xmlrpc_server  # type: ignore
+        xmlrpc_server.new_network_interface.assert_not_called()
+        xmlrpc_server.save_network_interface.assert_not_called()
+
+    def test_cobbler_remove_bmc_removes_all_bmc_interfaces(self) -> None:
+        # Arrange
+        server = self._legacy_interface_server(
+            [
+                {"uid": "primary-uid", "name": "testsys.orthos2.test-bmc"},
+                {"uid": "second-uid", "name": "testsys.orthos2.test-bmc-7"},
+                {"uid": "default-uid", "name": "testsys.orthos2.test-default"},
+            ]
+        )
+        xmlrpc_server: mock.MagicMock = server._xmlrpc_server  # type: ignore
+        xmlrpc_server.get_system_handle.return_value = "system-uid"
+
+        # Act
+        server.remove_bmc("testsys.orthos2.test")
+
+        # Assert
+        removed = sorted(
+            call.args[0]
+            for call in xmlrpc_server.remove_network_interface.call_args_list
+        )
+        self.assertEqual(removed, ["primary-uid", "second-uid"])
 
     def test_cobbler_add_serial_console(self) -> None:
         # Arrange
