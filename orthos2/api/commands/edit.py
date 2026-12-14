@@ -1868,6 +1868,7 @@ class EditBMCCommand(BaseAPIView):
             "fence_agent",
             "ip_address_v4",
             "ip_address_v6",
+            "primary",
         ],
     )
 
@@ -1940,6 +1941,8 @@ class EditBMCCommand(BaseAPIView):
 
         if form.is_valid():
             try:
+                # "primary" can only promote a BMC: BMC.save() keeps the current primary BMC primary until
+                # another BMC of the machine is made primary.
                 for field_name, value in form.cleaned_data.items():
                     setattr(bmc, field_name, value)
                 bmc.save()

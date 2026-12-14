@@ -521,6 +521,7 @@ class BMCAPIForm(forms.Form, BaseAPIForm):
             "fence_agent",
             "ip_address_v4",
             "ip_address_v6",
+            "primary",
         )
 
     username = forms.CharField(
@@ -553,6 +554,11 @@ class BMCAPIForm(forms.Form, BaseAPIForm):
     ip_address_v6 = forms.GenericIPAddressField(
         label="IPv6 address", protocol="IPv6", required=False
     )
+    primary = forms.BooleanField(
+        label="Primary BMC (demotes the current primary BMC)",
+        required=False,
+        initial=False,
+    )
 
     def clean(self) -> Optional[Dict[str, Any]]:
         """Validate the resulting BMC against the model's business rules."""
@@ -577,7 +583,7 @@ class BMCAPIForm(forms.Form, BaseAPIForm):
             )
         return cleaned_data
 
-    def get_order(self) -> Tuple[str, str, str, str, str, str, str]:
+    def get_order(self) -> Tuple[str, str, str, str, str, str, str, str]:
         """Return input order."""
         return self._query_fields
 

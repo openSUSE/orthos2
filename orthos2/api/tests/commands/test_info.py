@@ -69,6 +69,14 @@ class InfoTest(APITestCase):
         self.assertEqual(
             json_response["data"]["bmc"]["value"]["fence_agent"]["value"], "apc"
         )
+        bmcs = json_response["data"]["bmcs"]["value"]
+        self.assertEqual(len(bmcs), 1)
+        self.assertTrue(bmcs[0]["primary"]["value"])
+        self.assertEqual(bmcs[0]["password"]["value"], "***")
+        self.assertIn(
+            ["bmcs", ["fqdn", "mac", "primary", "fence_agent", "username", "password"]],
+            json_response["header"]["order"],
+        )
 
     def test_info_get_remote_power_device(self) -> None:
         """

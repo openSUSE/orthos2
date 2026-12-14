@@ -78,6 +78,48 @@ class AddBMCTest(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(BMC.objects.count(), 1)
 
+    def _post_bmc(self, fqdn: str, mac: str, **extra: object) -> None:
+        agent = RemotePowerType.objects.get(name="ipmilanplus")
+        url = reverse("api:bmc_add_post", kwargs={"fqdn": "test.testing.suse.de"})
+        form = {
+            "fqdn": fqdn,
+            "mac": mac,
+            "username": "",
+            "password": "",
+            "fence_agent": agent.id,
+        }
+        form.update(extra)
+        response = self.client.post(url, {"form": form}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()["header"]["type"], "MESSAGE")
+        self.assertEqual(response.json()["data"]["message"], "Ok.")
+
+    def test_add_second_bmc_post(self) -> None:
+        """
+        A machine can get a second BMC, which is not primary by default.
+        """
+        # Act
+        self._post_bmc("bmc1.testing.suse.de", "aa:bb:cc:dd:ee:01")
+        self._post_bmc("bmc2.testing.suse.de", "aa:bb:cc:dd:ee:02")
+
+        # Assert
+        machine = Machine.objects.get(fqdn="test.testing.suse.de")
+        self.assertEqual(machine.bmcs.count(), 2)
+        self.assertTrue(BMC.objects.get(fqdn="bmc1.testing.suse.de").primary)
+        self.assertFalse(BMC.objects.get(fqdn="bmc2.testing.suse.de").primary)
+
+    def test_add_bmc_post_as_primary(self) -> None:
+        """
+        Adding a BMC with "primary" set demotes the previous primary BMC.
+        """
+        # Act
+        self._post_bmc("bmc1.testing.suse.de", "aa:bb:cc:dd:ee:01")
+        self._post_bmc("bmc2.testing.suse.de", "aa:bb:cc:dd:ee:02", primary=True)
+
+        # Assert
+        self.assertFalse(BMC.objects.get(fqdn="bmc1.testing.suse.de").primary)
+        self.assertTrue(BMC.objects.get(fqdn="bmc2.testing.suse.de").primary)
+
 
 class AddBMCPermissionTest(APITestCase):
     """Only superusers may add BMCs: a BMC controls where power actions and credentials are sent to."""
@@ -119,6 +161,7 @@ class AddBMCPermissionTest(APITestCase):
                 "username": "",
                 "password": "",
                 "fence_agent": agent.id,
+                "primary": True,
             }
         }
 

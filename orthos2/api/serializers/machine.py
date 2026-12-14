@@ -56,6 +56,8 @@ class JournalEntryListingField(JournalEntrySerializer):
 
 
 class BMCListingField(BMCSerializer):
+    mask_password = False
+
     def to_representation(self, instance: "BMC") -> Dict[str, Dict[str, Any]]:
         result: Dict[str, Dict[str, Any]] = {}
 
@@ -64,8 +66,14 @@ class BMCListingField(BMCSerializer):
             if name == "fence_agent":
                 result[name] = {"label": field.label, "value": value.name}
                 continue
+            if name == "password" and self.mask_password:
+                value = "***" if value else "-"
             result[name] = {"label": field.label, "value": value}
         return result
+
+
+class MaskedBMCListingField(BMCListingField):
+    mask_password = True
 
 
 class MachineSerializer(serializers.ModelSerializer[Machine]):
@@ -88,6 +96,7 @@ class MachineSerializer(serializers.ModelSerializer[Machine]):
     status_ipv4 = serializers.SerializerMethodField()
     status_ipv6 = serializers.SerializerMethodField()
     bmc = BMCListingField()
+    bmcs = serializers.SerializerMethodField()
 
     class Meta:  # type: ignore
         model = Machine
@@ -108,6 +117,7 @@ class MachineSerializer(serializers.ModelSerializer[Machine]):
             "bmc_mac",
             "bmc_password",
             "bmc_username",
+            "bmcs",
             "architecture",
             "networkinterfaces",
             "installations",
@@ -169,16 +179,23 @@ class MachineSerializer(serializers.ModelSerializer[Machine]):
     power_port = serializers.CharField(source="remotepower.port")
     power_comment = serializers.CharField(source="remotepower.comment")
 
-    bmc_fqdn = serializers.CharField(source="bmc.fqdn")
-    bmc_mac = serializers.CharField(source="bmc.mac")
-    bmc_username = serializers.CharField(source="bmc.username")
+    # "bmc" is None for machines without a BMC, so the flat fields of the primary BMC must allow null.
+    bmc_fqdn = serializers.CharField(source="bmc.fqdn", allow_null=True)
+    bmc_mac = serializers.CharField(source="bmc.mac", allow_null=True)
+    bmc_username = serializers.CharField(source="bmc.username", allow_null=True)
     bmc_password = serializers.SerializerMethodField()
 
-    def get_bmc_password(self, obj: Any) -> str:
-        if hasattr(self, "bmc") and self.bmc:
-            if self.bmc_password:
-                return "***"
+    def get_bmc_password(self, obj: Machine) -> str:
+        bmc = obj.bmc
+        if bmc is not None and bmc.password:
+            return "***"
         return "-"
+
+    def get_bmcs(self, obj: Machine) -> List[Dict[str, Dict[str, Any]]]:
+        """All BMCs of the machine, the primary BMC first. Passwords are masked."""
+        return MaskedBMCListingField(
+            obj.bmcs.order_by("-primary", "pk"), many=True
+        ).data  # type: ignore
 
     location_room = serializers.CharField(source="enclosure.location_room")
     location_rack = serializers.CharField(source="enclosure.location_rack")

@@ -29,7 +29,7 @@ class BMCCommandTestCase(APITestCase):
         self.fence_agent = RemotePowerType.objects.get(name="ipmilanplus")
         # Machine pk=1 (cobbler.orthos2.test) has a BMC ("my-bmc.foo.lan") in the fixture.
         self.machine = Machine.objects.get(pk=1)
-        self.bmc = self.machine.bmc
+        self.bmc = BMC.objects.get(machine=self.machine, primary=True)
 
     def _auth_superuser(self) -> None:
         self.client.credentials(HTTP_AUTHORIZATION="Token " + self.superuser_token)
@@ -150,6 +150,68 @@ class EditBMCTest(BMCCommandTestCase):
         assert data["header"]["type"] == "MESSAGE"
         self.bmc.refresh_from_db()
         assert self.bmc.mac != "AA:BB:CC:DD:EE:05"
+
+
+class MultipleBMCTest(BMCCommandTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.second = BMC(
+            machine=self.machine,
+            fqdn="second-bmc.orthos2.test",
+            mac="AA:BB:CC:DD:EE:02",
+            fence_agent=self.fence_agent,
+        )
+        self.second.save()
+
+    def _edit(self, bmc: BMC, **extra: object) -> None:
+        self._auth_superuser()
+        form = {
+            "id": bmc.pk,
+            "fqdn": bmc.fqdn,
+            "mac": bmc.mac or "AA:BB:CC:DD:EE:07",
+            "username": "",
+            "password": "",
+            "fence_agent": self.fence_agent.pk,
+        }
+        form.update(extra)
+        response = self.client.post(
+            reverse("api:bmc_edit"), {"form": form}, format="json"
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert json.loads(response.content)["data"]["message"] == "Ok."
+
+    def test_get_offers_primary_flag(self) -> None:
+        self._auth_superuser()
+        response = self.client.get(reverse("api:bmc_edit"), {"id": self.second.pk})
+        data = json.loads(response.content)
+        assert data["header"]["type"] == "INPUT"
+        assert data["data"]["primary"]["type"] == "BOOLEAN"
+        assert data["data"]["primary"]["initial"] == "n"
+
+    def test_edit_with_primary_promotes_bmc(self) -> None:
+        self._edit(self.second, primary=True)
+
+        self.second.refresh_from_db()
+        self.bmc.refresh_from_db()
+        assert self.second.primary
+        assert not self.bmc.primary
+
+    def test_edit_primary_without_flag_keeps_it_primary(self) -> None:
+        self._edit(self.bmc)
+
+        self.bmc.refresh_from_db()
+        self.second.refresh_from_db()
+        assert self.bmc.primary
+        assert not self.second.primary
+
+    def test_delete_primary_promotes_remaining_bmc(self) -> None:
+        self._auth_superuser()
+        response = self.client.post(
+            reverse("api:bmc_delete"), {"form": {"fqdn": self.bmc.fqdn}}, format="json"
+        )
+        assert response.status_code == status.HTTP_200_OK
+        self.second.refresh_from_db()
+        assert self.second.primary
 
 
 class DeleteBMCTest(BMCCommandTestCase):
