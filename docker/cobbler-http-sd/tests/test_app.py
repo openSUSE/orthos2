@@ -68,6 +68,43 @@ def test_build_sd_groups_normal_parse():
     assert bmc_group["labels"]["__meta_cobbler_role"] == "bmc"
 
 
+def test_build_sd_groups_accepts_additional_bmc_interfaces():
+    """
+    Orthos 2 names additional BMCs of a machine "<fqdn>-bmc-<pk>".
+    """
+    interfaces = INTERFACES_HOST1_BOTH + [
+        {
+            "name": "host1-bmc-17",
+            "mac_address": "00:11:22:33:44:05",
+            "dns": {"name": "host1-sp2.example.org"},
+            "ipv4": {"address": ""},
+            "ipv6": {"address": "2001:db8::5"},
+        },
+        {
+            "name": "host1-bmc-backup",
+            "mac_address": "00:11:22:33:44:06",
+            "dns": {"name": "host1-sp3.example.org"},
+            "ipv4": {"address": "10.0.0.6"},
+            "ipv6": {"address": ""},
+        },
+    ]
+    with patch.object(app, "fetch_network_interfaces", return_value=interfaces):
+        groups = app.build_sd_groups(
+            [{"url": "http://cobbler.example.com/cobbler_api"}]
+        )
+
+    by_target = {g["targets"][0]: g for g in groups}
+    assert set(by_target) == {
+        "host1.example.org",
+        "host1-sp.example.org",
+        "host1-sp2.example.org",
+    }
+    second_bmc_group = by_target["host1-sp2.example.org"]
+    assert second_bmc_group["labels"]["__meta_cobbler_role"] == "bmc"
+    assert second_bmc_group["labels"]["__meta_cobbler_has_ipv4"] == "false"
+    assert second_bmc_group["labels"]["__meta_cobbler_has_ipv6"] == "true"
+
+
 def test_build_sd_groups_skips_unknown_interfaces_and_empty_addresses():
     with patch.object(
         app,
