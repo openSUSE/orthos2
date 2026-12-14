@@ -5,7 +5,9 @@ import uuid
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 from django.utils import timezone
 
 from orthos2.data.models.netboxorthoscomparision import (
@@ -19,7 +21,7 @@ if TYPE_CHECKING:
     from django.db.models.fields.related_descriptors import RelatedManager
 
     from orthos2.types import (
-        MandatoryMachineOneToOneField,
+        MandatoryMachineForeignKey,
         MandatoryRemotePowerTypeForeignKey,
         OptionalDateTimeField,
     )
@@ -71,9 +73,17 @@ class BMC(models.Model):
     )
 
     machine_id: int
-    machine: "MandatoryMachineOneToOneField" = models.OneToOneField(
+    machine: "MandatoryMachineForeignKey" = models.ForeignKey(
         "data.Machine",
         on_delete=models.CASCADE,
+        related_name="bmcs",
+    )
+
+    primary: "models.BooleanField[bool, bool]" = models.BooleanField(
+        "Primary",
+        default=False,
+        help_text="The primary BMC is used for remote power and the serial console."
+        " The first BMC of a machine becomes the primary BMC automatically.",
     )
 
     fence_agent: "MandatoryRemotePowerTypeForeignKey" = models.ForeignKey(
@@ -145,6 +155,15 @@ class BMC(models.Model):
     )
 
     netboxorthoscomparisionruns: "RelatedManager[NetboxOrthosComparisionRun]"
+
+    class Meta:  # type: ignore
+        constraints = [
+            models.UniqueConstraint(
+                fields=["machine"],
+                condition=models.Q(primary=True),
+                name="data_bmc_unique_primary_per_machine",
+            ),
+        ]
 
     def natural_key(self) -> str:
         return self.fqdn
@@ -376,8 +395,49 @@ class BMC(models.Model):
                 raise ValidationError("IPv6 address is not in the chosen network!")
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        super().save(*args, **kwargs)
+        """
+        Save the BMC and keep exactly one primary BMC per machine.
+
+        A BMC that is saved as primary demotes the previous primary BMC of the machine. A BMC that is saved as
+        non-primary becomes primary anyway if the machine has no other primary BMC, so the first BMC of a machine is
+        always the primary one and the primary BMC can't be demoted without promoting another one.
+        """
+        with transaction.atomic():
+            other_primaries = BMC.objects.filter(
+                machine_id=self.machine_id, primary=True
+            ).exclude(pk=self.pk)
+            if self.primary:
+                other_primaries.update(primary=False)
+            elif not other_primaries.exists():
+                self.primary = True
+                update_fields = kwargs.get("update_fields")
+                if update_fields is not None and "primary" not in update_fields:
+                    kwargs["update_fields"] = [*update_fields, "primary"]
+            super().save(*args, **kwargs)
         if self.machine.bmc_allowed() and not self.machine.has_remotepower():
             from orthos2.data.models.remotepower import RemotePower
 
             RemotePower(machine=self.machine).save()
+
+    def make_primary(self) -> None:
+        """Make this BMC the primary BMC of its machine and demote the previous primary BMC."""
+        self.primary = True
+        self.save()
+
+
+# Registered here and not in "orthos2.data.signals", because that module is only imported lazily and the primary BMC
+# must also be promoted when the BMC is deleted without it being loaded (e.g. management commands, tests).
+@receiver(post_delete, sender=BMC)
+def promote_next_primary_bmc(
+    sender: Any, instance: BMC, *args: Any, **kwargs: Any
+) -> None:
+    """Promote the oldest remaining BMC of the machine if the primary BMC got deleted."""
+    if not instance.primary:
+        return
+    successor = (
+        BMC.objects.filter(machine_id=instance.machine_id).order_by("pk").first()
+    )
+    if successor is None:
+        return
+    # update() instead of save(): promoting must not re-run the side effects of BMC.save().
+    BMC.objects.filter(pk=successor.pk).update(primary=True)

@@ -130,7 +130,12 @@ class RemotePowerGetCredentialsTests(TestCase):
         self.remote_power = RemotePower(
             machine=self.machine, fence_agent=self.fence_agent
         )
-        self.machine.bmc = self.bmc
+        # The BMC stays unsaved, so each test can change its credentials in memory.
+        patcher = mock.patch.object(
+            Machine, "bmc", new_callable=mock.PropertyMock, return_value=self.bmc
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _set_defaults(self, username: str, password: str) -> None:
         ServerConfig.objects.update_or_create(

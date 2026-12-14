@@ -209,12 +209,12 @@ def status_bmc(machine: Machine) -> SafeString:
 
     See `status_bmc_ipv4`/`status_bmc_ipv6` for the separate per-protocol indicators.
     """
-    if not machine.has_bmc():
+    bmc = machine.bmc
+    if bmc is None:
         return mark_safe(
             '<td class="text-center"><span class="text-small">-</span></td>'
         )
 
-    bmc = machine.bmc
     reachable_states = (BMC.StatusIP.REACHABLE, BMC.StatusIP.CONFIRMED)
     if bmc.status_ipv4 in reachable_states or bmc.status_ipv6 in reachable_states:
         return mark_safe(

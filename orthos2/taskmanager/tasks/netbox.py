@@ -174,8 +174,8 @@ class NetboxFetchFullMachine(Task):
             raise ValueError("Requested machine doesn't exist!") from err
         machine.enclosure.fetch_netbox()
         machine.fetch_netbox()
-        if machine.has_bmc():
-            machine.bmc.fetch_netbox()
+        for bmc in machine.bmcs.all():
+            bmc.fetch_netbox()
         for intf in machine.networkinterfaces.all():
             intf.fetch_netbox()
         # The journal is mirrored last so a NetBox error there can't keep the machine data above from being updated.
@@ -284,8 +284,8 @@ class NetboxCompareFullMachine(Task):
             raise ValueError("Requested machine doesn't exist!") from err
         machine.enclosure.compare_netbox()
         machine.compare_netbox()
-        if machine.has_bmc():
-            machine.bmc.compare_netbox()
+        for bmc in machine.bmcs.all():
+            bmc.compare_netbox()
         for intf in machine.networkinterfaces.all():
             intf.compare_netbox()
 

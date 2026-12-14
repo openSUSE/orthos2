@@ -563,9 +563,7 @@ class CobblerMethodTests(TestCase):
         server._token = "token"  # skip the real login, the test is hermetic
         testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
         bmc_agent = RemotePowerType.objects.get(name="ipmilanplus")
-        testsys.bmc.fence_agent = bmc_agent
-        testsys.bmc.username = ""
-        testsys.bmc.password = "secret"
+        testsys.bmcs.update(fence_agent=bmc_agent, username="", password="secret")
         testsys.remotepower.fence_agent = bmc_agent
         ServerConfig.objects.update_or_create(
             key="remotepower.default.username", defaults={"value": "default-user"}

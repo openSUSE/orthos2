@@ -161,8 +161,7 @@ class MachineCheck(Task):
                 ):
                     self.machine.status_login = login_test(self.fqdn)
 
-            if self.machine.has_bmc():
-                bmc = self.machine.bmc
+            for bmc in self.machine.bmcs.all():
                 bmc.status_ipv4 = (
                     Machine.StatusIP.REACHABLE
                     if ipv4_map.get(bmc.fqdn)

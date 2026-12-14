@@ -257,7 +257,7 @@ A value of 1 might end up in console=ttyS1 kernel command line paramter.""",
         if template is None:
             raise ValueError("Template for serial console type not set!")
 
-        bmc = self.machine.bmc if self.machine.has_bmc() else None
+        bmc = self.machine.bmc
         username, password = resolve_ipmi_credentials(bmc)
         # An empty username becomes '' and stays an argument, otherwise ipmitool takes the next option as the username.
         ipmi: Dict[str, str] = {

@@ -46,8 +46,8 @@ class FetchNetboxInterfaceFilteringTest(TestCase):
         Machine.objects.filter(pk=1).update(netbox_id=42)
         self.machine = Machine.objects.get(pk=1)
         # machine.save() inside fetch_netbox() rejects BareMetal machines with a BMC
-        if hasattr(self.machine, "bmc"):
-            self.machine.bmc.delete()
+        if self.machine.has_bmc():
+            self.machine.bmcs.all().delete()
             self.machine = Machine.objects.get(pk=1)
 
     def _run_fetch(self, interfaces: list) -> None:

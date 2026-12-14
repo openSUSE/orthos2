@@ -704,7 +704,7 @@ class Machine(models.Model):
     tftp_server_for_domain: "Domain"
     hypervising: "RelatedManager[Machine]"
     remotepower: "RemotePower"
-    bmc: "BMC"
+    bmcs: "RelatedManager[BMC]"
     installations: "Installation"
     serialconsole: "SerialConsole"
     journal_entries: "RelatedManager[JournalEntry]"
@@ -728,6 +728,11 @@ class Machine(models.Model):
             self._original = deepcopy(self)
         else:
             self._original = None
+        # "bmc" is a property that always reads live data, so the original BMC values can't be taken from
+        # "_original" in save() and have to be recorded here.
+        self._original_bmc: Optional[Tuple[str, str, str, str]] = (
+            self._primary_bmc_snapshot() if self.pk is not None else None
+        )
 
         # Only use machine.unsaved_networkinterfaces in the context of VMs
         self.unsaved_networkinterfaces: "List[NetworkInterface]" = []
@@ -984,11 +989,13 @@ class Machine(models.Model):
             orthos_network_interface.save()
         if not self.system.virtual:
             mgmt_interfaces = netbox_api.check_interface_mgmt_by_id(self.netbox_id)
-            if len(mgmt_interfaces) > 1:
-                # Skip multi-mgmt interfaces for now. Feature will be implemented later.
+            if mgmt_interfaces and not self.bmc_allowed():
+                # A BMC would make every following save() of the machine fail.
                 logger.warning(
-                    "Skipping fetching BMC data from NetBox since there is more then a single network interface."
+                    "Skipped fetching BMC data from NetBox because %s systems cannot use a BMC!",
+                    self.system.name,
                 )
+                mgmt_interfaces = []
             for mgmt_interface in mgmt_interfaces:
                 primary_mac = mgmt_interface.get("primary_mac_address")
                 # Don't attempt to do things without a MAC address
@@ -1025,19 +1032,23 @@ class Machine(models.Model):
                         "Skipped because BMC interface has no fence name set!"
                     )
                     continue
-                if self.has_bmc():
-                    bmc = BMC.objects.get(mac=primary_mac.get("mac_address"))
-                    if bmc.machine_id != self.id:
-                        logger.warning(
-                            'BMC interface with MAC "%s" wasn\'t assigned to current machine %s but to machine %s!',
-                            primary_mac.get("mac_address"),
-                            self.id,
-                            bmc.machine_id,
-                        )
-                        continue
-                else:
+                # A machine can have several BMCs, so they are matched by their MAC address.
+                existing_bmc = BMC.objects.filter(
+                    mac__iexact=primary_mac.get("mac_address")
+                ).first()
+                if existing_bmc is None:
                     bmc = BMC()
                     bmc.machine_id = self.id
+                elif existing_bmc.machine_id != self.id:
+                    logger.warning(
+                        'BMC interface with MAC "%s" wasn\'t assigned to current machine %s but to machine %s!',
+                        primary_mac.get("mac_address"),
+                        self.id,
+                        existing_bmc.machine_id,
+                    )
+                    continue
+                else:
+                    bmc = existing_bmc
                 # If both families are available then they must be equal, if one is present, take either one.
                 if ipv4_address_count == 1:
                     bmc.fqdn = ipv4_addresses[0].get("dns_name")  # type: ignore
@@ -1068,8 +1079,30 @@ class Machine(models.Model):
     def bmc_allowed(self) -> bool:
         return self.system.allowBMC
 
+    @property
+    def bmc(self) -> Optional[BMC]:
+        """
+        Return the primary BMC of the machine.
+
+        Falls back to the oldest BMC if none is flagged as primary (e.g. data loaded from a fixture without the
+        flag). Use ``bmcs`` to access all BMCs of the machine.
+        """
+        if self.pk is None:
+            return None
+        return self.bmcs.order_by("-primary", "pk").first()
+
     def has_bmc(self) -> bool:
-        return hasattr(self, "bmc")
+        if self.pk is None:
+            return False
+        return self.bmcs.exists()
+
+    def _primary_bmc_snapshot(self) -> Optional[Tuple[str, str, str, str]]:
+        """Return the values of the primary BMC that require a Cobbler update when they change."""
+        return (
+            self.bmcs.order_by("-primary", "pk")
+            .values_list("mac", "fqdn", "username", "password")
+            .first()
+        )
 
     def clean(self) -> None:
         """Validate system-dependent fields (hypervisor, VM host, Ansible checks)."""
@@ -1116,7 +1149,7 @@ class Machine(models.Model):
 
         if not self.system.virtual and self.hypervisor:
             raise ValidationError("Only virtual machines may have hypervisors")
-        if hasattr(self, "bmc") and not self.bmc_allowed():
+        if self.has_bmc() and not self.bmc_allowed():
             raise ValidationError(
                 "{} systems cannot use a BMC".format(self.system.name)
             )
@@ -1163,24 +1196,12 @@ class Machine(models.Model):
             ):
                 sync_dhcp = True
                 update_machine = True
-            if self.has_bmc():
-                if not hasattr(self._original, "bmc"):
-                    # BMC added
-                    sync_dhcp = True
-                    update_machine = True
-                    update_sconsole = True
-                if hasattr(self._original, "bmc") and any(
-                    [
-                        self.bmc.mac != self._original.bmc.mac,
-                        self.bmc.fqdn != self._original.bmc.fqdn,
-                        self.bmc.username != self._original.bmc.username,
-                        self.bmc.password != self._original.bmc.password,
-                    ]
-                ):
-                    # BMC updated
-                    sync_dhcp = True
-                    update_machine = True
-                    update_sconsole = True
+            current_bmc = self._primary_bmc_snapshot()
+            if current_bmc is not None and current_bmc != self._original_bmc:
+                # Primary BMC added or updated
+                sync_dhcp = True
+                update_machine = True
+                update_sconsole = True
             if self.has_remotepower():
                 if not hasattr(self._original, "remotepower") or not hasattr(
                     self._original, "remote_power_device"

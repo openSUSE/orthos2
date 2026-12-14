@@ -176,8 +176,7 @@ class MachineDomainChangeSignalTests(TestCase):
         # doesn't allow one (Machine.save() enforces this), which would otherwise
         # block every save() below - irrelevant to what's being tested here.
         machine = Machine.objects.get(fqdn="testsys.orthos2.test")
-        if machine.has_bmc():
-            machine.bmc.delete()
+        machine.bmcs.all().delete()
 
     def test_domain_change_skips_signals_when_new_domain_cobbler_server_is_self(
         self,

@@ -139,7 +139,8 @@
       "fqdn": "testsys-sp.orthos2.test",
       "mac": "AA:BB:CC:DD:EE:FF",
       "machine": 2,
-      "fence_agent": 1
+      "fence_agent": 1,
+      "primary": true
     }
   },
   {

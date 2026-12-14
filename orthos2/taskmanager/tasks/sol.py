@@ -35,7 +35,8 @@ class DeactivateSerialOverLan(Task):
             )
             return
 
-        if not machine.has_bmc():
+        bmc = machine.bmc
+        if bmc is None:
             logger.error(
                 "SOL deactivate skipped because machine has no BMC: %s", machine.fqdn
             )
@@ -49,8 +50,8 @@ class DeactivateSerialOverLan(Task):
             )
             return
 
-        host = (machine.bmc.fqdn or "").strip()
-        username, password = resolve_ipmi_credentials(machine.bmc)
+        host = (bmc.fqdn or "").strip()
+        username, password = resolve_ipmi_credentials(bmc)
         username = username.strip()
 
         if not host:
