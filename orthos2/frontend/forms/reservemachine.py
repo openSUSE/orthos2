@@ -44,9 +44,17 @@ class ReserveMachineForm(forms.Form):
                     )
         self.fields["reason"].initial = reason
         if until is not None:
+            until_hour: Optional[int] = None
+            if isinstance(until, datetime.datetime):
+                # check datetime first, it is a subclass of date
+                if timezone.is_aware(until):
+                    until = timezone.localtime(until)
+                if not (until.hour == 23 and until.minute == 59):
+                    until_hour = until.hour
             self.fields["until"].initial = date_format(
                 until, format=settings.SHORT_DATE_FORMAT
             )
+            self.fields["until_hour"].initial = until_hour
         self.fields["username"].initial = username
         self.fields["permanently"].initial = permanently
 
@@ -62,7 +70,18 @@ class ReserveMachineForm(forms.Form):
         ),
         help_text="Format: YYYY-MM-DD (TZ: "
         + timezone.get_default_timezone_name()
-        + "). Max 90 days. Leave empty when reserving permanently.",
+        + "). Max 90 days. Leave empty when reserving permanently."
+        " Optionally pick an end hour; without it the reservation ends at the end of the day.",
+    )
+
+    until_hour = forms.TypedChoiceField(
+        required=False,
+        label="End hour",
+        coerce=int,
+        empty_value=None,
+        choices=[("", "End of day")] + [(h, f"{h:02d}:00") for h in range(24)],
+        widget=forms.Select(attrs={"id": "until_hour", "class": "form-select"}),
+        help_text="Full hours only (local time).",
     )
 
     permanently = forms.BooleanField(
@@ -99,6 +118,9 @@ class ReserveMachineForm(forms.Form):
             cleaned_data = self.cleaned_data
         permanently = cleaned_data.get("permanently", False)
         until = cleaned_data.get("until")
+        until_hour = cleaned_data.get("until_hour")
+        now = timezone.now()
+        today = timezone.localdate()
 
         if permanently:
             cleaned_data["until"] = None
@@ -107,12 +129,30 @@ class ReserveMachineForm(forms.Form):
                 "until",
                 "Please provide a reservation date or check 'Reserve permanently'.",
             )
-        elif until <= datetime.datetime.now().date():
-            self.add_error(
-                "until", "Reservation date must be in the future (min. 1 day)."
+        else:
+            end_time = (
+                datetime.time.max
+                if until_hour is None
+                else datetime.time(hour=until_hour)
             )
-        elif until > (datetime.datetime.now().date() + datetime.timedelta(days=90)):
-            self.add_error("until", "Reservation period is limited (max. 90 days).")
+            end = timezone.make_aware(datetime.datetime.combine(until, end_time))
+            latest = timezone.make_aware(
+                datetime.datetime.combine(
+                    today + datetime.timedelta(days=90), datetime.time.max
+                )
+            )
+            # Truncate now to the minute so a request on a full hour isn't rejected microseconds later.
+            earliest = now.replace(second=0, microsecond=0) + datetime.timedelta(
+                hours=1
+            )
+            if end < earliest:
+                self.add_error(
+                    "until", "Reservation end must be at least 1 hour in the future."
+                )
+            elif end > latest:
+                self.add_error("until", "Reservation period is limited (max. 90 days).")
+            else:
+                cleaned_data["until"] = end
 
         for version in (4, 6):
             name = "next_server_v{}".format(version)
@@ -131,7 +171,7 @@ class ReserveMachineForUserForm(ReserveMachineForm):
     Form for superusers to reserve a machine on behalf of another user.
     """
 
-    field_order = ["machine", "reason", "until", "permanently"]
+    field_order = ["machine", "reason", "until", "until_hour", "permanently"]
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)

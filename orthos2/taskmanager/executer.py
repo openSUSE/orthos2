@@ -13,7 +13,14 @@ from django.utils import timezone
 
 from orthos2.data.models import ServerConfig
 from orthos2.taskmanager import Priority
-from orthos2.taskmanager.models import BaseTask, DailyTask, SingleTask, TaskResult
+from orthos2.taskmanager.models import (
+    BaseTask,
+    DailyTask,
+    SingleTask,
+    TaskManager,
+    TaskResult,
+)
+from orthos2.taskmanager.tasks.reservations import ReleaseExpiredReservations
 
 if TYPE_CHECKING:
     from .models import Task
@@ -29,6 +36,10 @@ class TaskExecuter(Thread):
     def __init__(self) -> None:
         Thread.__init__(self)
         self._stop_execution = False
+        self._last_release_enqueue: Optional[float] = None
+        self.reservation_release_interval = (
+            ServerConfig.get_server_config_manager().get_reservation_release_interval()
+        )
         self.daily_check_run = timezone.localtime()
 
         self.queue: Dict[int, Queue[BaseTask]] = {
@@ -61,6 +72,20 @@ class TaskExecuter(Thread):
                     dailytask.running = True
                     dailytask.save()
                     self.queue[dailytask.priority].put(dailytask)
+
+    def enqueue_release_if_due(self) -> bool:
+        """
+        Enqueue the release of expired reservations if the interval has elapsed.
+
+        Only the enqueueing happens here, the release itself runs in a task thread.
+        """
+        now = time.monotonic()
+        last = self._last_release_enqueue
+        if last is not None and now - last < self.reservation_release_interval:
+            return False
+        self._last_release_enqueue = now
+        TaskManager.add(ReleaseExpiredReservations())
+        return True
 
     def get_single_tasks(self) -> None:
         """Get all single tasks from database and store them in the queue for processing."""
@@ -156,6 +181,7 @@ class TaskExecuter(Thread):
                 self._check_threads(running_threads)
                 continue
             try:
+                self.enqueue_release_if_due()
                 self.get_single_tasks()
                 self.get_daily_tasks()
 

@@ -119,7 +119,7 @@ class EditDailyTaskTest(DailyTaskCommandTestCase):
             {
                 "form": {
                     "id": self.dailytask.pk,
-                    "task": "orthos2.taskmanager.tasks.daily.DailyMachineChecks",
+                    "task": "orthos2.taskmanager.tasks.daily.DailyNetboxFetch",
                     "arguments": "[[], {}]",
                     "priority": 10,
                     "enabled": True,
@@ -129,7 +129,7 @@ class EditDailyTaskTest(DailyTaskCommandTestCase):
         )
         assert response.status_code == status.HTTP_200_OK
         self.dailytask.refresh_from_db()
-        assert self.dailytask.name == "DailyMachineChecks"
+        assert self.dailytask.name == "DailyNetboxFetch"
         assert self.dailytask.module == "orthos2.taskmanager.tasks.daily"
 
 

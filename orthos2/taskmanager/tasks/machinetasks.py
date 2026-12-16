@@ -4,6 +4,7 @@ from typing import Callable, Dict, Optional, Tuple
 from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
+from django.utils.formats import date_format
 
 from orthos2.data.models import Machine, ServerConfig
 from orthos2.taskmanager.models import Task
@@ -266,7 +267,7 @@ class RegenerateMOTD(Task):
                 )
             if machine.reserved_by:
                 print(LINE, file=motd)
-                if machine.is_reserved_infinite():
+                if machine.is_reserved_infinite() or machine.reserved_until is None:
                     print(
                         "This machine is RESERVED by {} (infinite).".format(
                             machine.reserved_by
@@ -276,7 +277,11 @@ class RegenerateMOTD(Task):
                 else:
                     print(
                         "This machine is RESERVED by {} until {}.".format(
-                            machine.reserved_by, machine.reserved_until
+                            machine.reserved_by,
+                            date_format(
+                                timezone.localtime(machine.reserved_until),
+                                "SHORT_DATETIME_FORMAT",
+                            ),
                         ),
                         file=motd,
                     )

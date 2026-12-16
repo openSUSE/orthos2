@@ -296,6 +296,14 @@ Time at which the daily tasks are started. Must be in 24h format.
 
 Default: ``00:00``
 
+``tasks.reservations.release.interval.seconds``
+===============================================
+
+Seconds between two runs of the task that releases expired reservations. The value is read when the Taskmanager
+starts, so changing it requires a restart. Values that are not a positive integer are ignored.
+
+Default: ``300``
+
 ``tasks.results.retention.hours``
 =================================
 

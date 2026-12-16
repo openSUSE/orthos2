@@ -10,6 +10,7 @@ SSH_REMOTE_DIR = "ssh.scripts.remote.directory"
 SSH_LOCAL_DIR = "ssh.scripts.local.directory"
 VALID_DOMAIN_ENDINGS = "domain.validendings"
 DAILY_EXECUTION_TIME = "tasks.daily.executiontime"
+RESERVATION_RELEASE_INTERVAL = "tasks.reservations.release.interval.seconds"
 SMTP_RELAY = "mail.smtprelay.fqdn"
 
 
@@ -126,6 +127,20 @@ class GeneralManagerTest(TestCase):
         ServerConfig.get_server_config_manager().filter(
             key=DAILY_EXECUTION_TIME
         ).delete()
+
+    def test_get_reservation_release_interval(self) -> None:
+        """Method should return the configured seconds, 300 if missing or not a positive integer."""
+        manager = ServerConfig.get_server_config_manager()
+        assert manager.get_reservation_release_interval() == 300
+
+        for value in ("", "foo", "1.5", "0", "-60"):
+            ServerConfig.objects.update_or_create(
+                key=RESERVATION_RELEASE_INTERVAL, defaults={"value": value}
+            )
+            assert manager.get_reservation_release_interval() == 300, value
+
+        ServerConfig.objects.filter(key=RESERVATION_RELEASE_INTERVAL).update(value="60")
+        assert manager.get_reservation_release_interval() == 60
 
     def test_get_smtp_relay(self) -> None:
         """Method should return a FQDN to SMTP relay server, None otherwise."""

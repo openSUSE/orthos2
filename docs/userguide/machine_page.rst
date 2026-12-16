@@ -64,6 +64,9 @@ Before reserving a machine, a regular user only sees the Reserve Machine and Rep
   only reserved for as long as you actually need them. A maximum of 90 days is planned. Please remember that other users
   may also need the machine. If you need a machine for a longer period of time, only an Orthos administrator can make
   reservations under your name for longer time periods, up to infinite for constant machine assignment.
+  Besides the end date you can optionally pick an end hour (full hours only, in the time zone of the Orthos
+  server). The reservation then ends at that hour on the chosen date. If you leave the hour at "End of day", the
+  reservation ends at the end of the chosen date. The end has to be at least one hour in the future.
 - Report Problem: If you unexpectedly encounter a problem with the machine, you can create a support ticket here.
 
 Once you have reserved the machine yourself, several more actions become available:

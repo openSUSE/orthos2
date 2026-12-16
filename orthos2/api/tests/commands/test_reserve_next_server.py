@@ -75,3 +75,11 @@ class ReserveNextServerAPITest(APITestCase):
         self._post(username="other", next_server_v4="192.0.2.99")
         self.assertEqual(self.machine.reserved_next_server_v4, "192.0.2.7")
         self.assertEqual(self.machine.reserved_by, self.user)
+
+    def test_reserve_invalid_until_returns_error(self) -> None:
+        for until in ("abc", None, 10**10):
+            with self.subTest(until=until):
+                body = self._post(until=until)
+                self.assertEqual(body["data"]["type"], "ERROR")
+                self.assertEqual(body["data"]["message"], "Data format is invalid!")
+                self.assertFalse(self.machine.is_reserved())
