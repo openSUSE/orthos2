@@ -12,8 +12,10 @@ from django.utils import timezone
 
 from orthos2.data.models.system import System
 from orthos2.utils.misc import normalize_ascii
+from orthos2.utils.xen import parse_xen_info
 
 if TYPE_CHECKING:
+    from orthos2.data.models.machine import Machine
     from orthos2.types import OptionalMachineForeignKey
 
 logger = logging.getLogger("tasks")
@@ -248,4 +250,34 @@ class AnsibleScanResult(models.Model):
         )
         machine.ipmi = facts.get("ansible_local", {}).get("ipmi", {}).get("ipmi", False)
 
+        self._apply_xen_dom0_hardware(machine)
+
         machine.save()
+
+    def _apply_xen_dom0_hardware(self, machine: "Machine") -> None:
+        """
+        Replace the dom0's own share of CPUs and RAM with the real hardware.
+
+        A dom0 only sees its own vCPUs and memory in the generic facts, ``xl info``
+        reports what the host really has.
+        """
+        xen_fact = self.facts_raw.get("ansible_local", {}).get("xen", {})
+        if not isinstance(xen_fact, dict) or xen_fact.get("role") != "dom0":
+            return
+        info = parse_xen_info(xen_fact.get("info_raw") or "")
+        nr_cpus = info.get("nr_cpus", 0)
+        if nr_cpus <= 0:
+            return
+
+        threads_per_core = info.get("threads_per_core", 0)
+        cores_per_socket = info.get("cores_per_socket", 0)
+        machine.cpu_threads = nr_cpus
+        machine.cpu_cores = max(nr_cpus // (threads_per_core or 1), 1)
+        if threads_per_core > 0 and cores_per_socket > 0:
+            machine.cpu_physical = max(
+                nr_cpus // (cores_per_socket * threads_per_core), 1
+            )
+        if "cpu_mhz" in info:
+            machine.cpu_speed = Decimal(info["cpu_mhz"])
+        if "total_memory" in info:
+            machine.ram_amount = info["total_memory"]

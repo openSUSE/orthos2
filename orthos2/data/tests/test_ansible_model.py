@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from orthos2.data.models import AnsibleScanResult, Domain, Machine, ServerConfig
 from orthos2.data.models.system import System
+from orthos2.utils.tests.xen_samples import XL_INFO_DOM0_SAMPLE
 
 
 class AnsibleScanResultModelTest(TestCase):
@@ -699,3 +700,124 @@ class AnsibleScanResultModelTest(TestCase):
 
         machine.refresh_from_db()
         assert machine.system.name == original_system_name  # unchanged
+
+    def _get_dom0_facts(self, role: str = "dom0", info_raw: str = "") -> Dict[str, Any]:
+        """Facts of a dom0 that only sees its own share of the hardware."""
+        facts = self._get_minimal_facts()
+        facts.update(
+            {
+                "ansible_processor_count": 2,
+                "ansible_processor_cores": 4,
+                "ansible_processor_threads_per_core": 1,
+                "ansible_processor": [
+                    "0",
+                    "GenuineIntel",
+                    "Intel(R) Xeon(R) Gold 6248R CPU @ 3.00GHz",
+                    "1",
+                    "GenuineIntel",
+                    "Intel(R) Xeon(R) Gold 6248R CPU @ 3.00GHz",
+                    "2",
+                    "GenuineIntel",
+                    "Intel(R) Xeon(R) Gold 6248R CPU @ 3.00GHz",
+                    "3",
+                    "GenuineIntel",
+                    "Intel(R) Xeon(R) Gold 6248R CPU @ 3.00GHz",
+                ],
+                "ansible_memtotal_mb": 8000,
+            }
+        )
+        facts["ansible_local"]["cpuinfo"] = {
+            "cpuspeed": 3.0,
+            "flags": "fpu vme",
+            "cpuid": "GenuineIntel",
+        }
+        facts["ansible_local"]["xen"] = {
+            "role": role,
+            "toolstack": "xl",
+            "info_raw": info_raw,
+        }
+        return facts
+
+    def _apply(self, facts: Dict[str, Any]) -> Machine:
+        machine = Machine.objects.first()
+        assert machine is not None
+        result = AnsibleScanResult.objects.create(
+            machine=machine, facts_raw=facts, ansible_version="2.9.27"
+        )
+        result.apply_to_machine()
+        machine.refresh_from_db()
+        return machine
+
+    def test_dom0_override(self) -> None:
+        """Should report the hardware from xl info for a dom0."""
+        # Arrange
+        facts = self._get_dom0_facts(info_raw=XL_INFO_DOM0_SAMPLE)
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.ram_amount == 16292
+        assert machine.cpu_threads == 8
+        assert machine.cpu_cores == 4
+        assert machine.cpu_physical == 1
+        assert machine.cpu_speed == Decimal("3392")
+        assert machine.cpu_model == "Intel(R) Xeon(R) Gold 6248R CPU @ 3.00GHz"
+        assert machine.cpu_flags == "fpu vme"
+        assert machine.cpu_id == "GenuineIntel"
+
+    def test_dom0_override_cpu_speed_not_multiplied(self) -> None:
+        """Should take cpu_mhz as MHz and not scale it like the GHz fact."""
+        # Arrange
+        facts = self._get_dom0_facts(info_raw="nr_cpus : 4\ncpu_mhz : 1800.4\n")
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.cpu_speed == Decimal("1800")
+        assert machine.cpu_threads == 4
+        assert machine.cpu_cores == 4
+        # No topology in the output, generic value stays
+        assert machine.cpu_physical == 2
+        assert machine.ram_amount == 8000
+
+    def test_guest_no_override(self) -> None:
+        """Should keep the generic values for a Xen guest."""
+        # Arrange
+        facts = self._get_dom0_facts(role="guest", info_raw=XL_INFO_DOM0_SAMPLE)
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.ram_amount == 8000
+        assert machine.cpu_threads == 4
+        assert machine.cpu_speed == Decimal("3000")
+
+    def test_empty_fact_no_change(self) -> None:
+        """Should keep the generic values when a dom0 delivers no xl info."""
+        # Arrange
+        facts = self._get_dom0_facts(info_raw="")
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.ram_amount == 8000
+        assert machine.cpu_threads == 4
+        assert machine.cpu_speed == Decimal("3000")
+
+    def test_missing_xen_fact_no_change(self) -> None:
+        """Should keep the generic values without a xen fact."""
+        # Arrange
+        facts = self._get_dom0_facts(info_raw=XL_INFO_DOM0_SAMPLE)
+        del facts["ansible_local"]["xen"]
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.ram_amount == 8000
+        assert machine.cpu_threads == 4
+        assert machine.cpu_speed == Decimal("3000")

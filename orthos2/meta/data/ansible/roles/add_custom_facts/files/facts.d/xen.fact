@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+import json
+import shutil
+import subprocess
+import sys
+
+
+def read_file(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def detect_role():
+    # /proc/xen/privcmd also exists in guests, only control_d marks a dom0.
+    capabilities = read_file("/proc/xen/capabilities")
+    if capabilities is not None and "control_d" in capabilities:
+        return "dom0"
+    hypervisor_type = read_file("/sys/hypervisor/type")
+    if hypervisor_type is not None and "xen" in hypervisor_type:
+        return "guest"
+    return "none"
+
+
+def query_toolstack():
+    for tool in ("xl", "xm"):
+        path = shutil.which(tool)
+        if not path:
+            continue
+        try:
+            # Facts run with the system python3 of the host, keep this 3.6 compatible.
+            completed = subprocess.run(
+                [path, "info"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                universal_newlines=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=20,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if completed.returncode == 0:
+            return tool, completed.stdout
+    return None, ""
+
+
+data = {"role": "none", "toolstack": None, "info_raw": ""}
+try:
+    data["role"] = detect_role()
+    if data["role"] == "dom0":
+        data["toolstack"], data["info_raw"] = query_toolstack()
+except Exception:  # never break the Ansible fact gathering
+    pass
+
+sys.stdout.write(json.dumps(data))
