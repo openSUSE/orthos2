@@ -132,7 +132,7 @@ Example:
                 data["until"] = add_offset_to_date(data["until"], as_string=True)
 
             form = ReserveMachineAPIForm(data, machine=machine)
-        except (KeyError, ValueError):
+        except (KeyError, OverflowError, TypeError, ValueError):
             return ErrorMessage("Data format is invalid!").as_json
 
         if form.is_valid():

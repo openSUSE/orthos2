@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Iterable, List, Literal, Optional, Tuple, Unio
 
 from django import forms
 from django.conf import settings
+from django.utils import timezone
 from netaddr import IPAddress, IPNetwork
 
 from orthos2.data.models.bmc import BMC
@@ -228,10 +229,10 @@ def sync(original: "models.Model", temp: "models.Model") -> None:
 
 
 def add_offset_to_date(
-    offset: float, begin: date = date.today(), as_string: bool = False
+    offset: float, begin: Optional[date] = None, as_string: bool = False
 ) -> Union[date, str]:
     """
-    Add the day offset to begin date (default: today).
+    Add the day offset to begin date (default: today in the configured time zone).
 
     Returns either a datetime.date object or a valid date string.
 
@@ -241,6 +242,9 @@ def add_offset_to_date(
         offset  begin
     """
     from django.utils.formats import date_format
+
+    if begin is None:
+        begin = timezone.localdate()
 
     date = begin + timedelta(days=offset)
 

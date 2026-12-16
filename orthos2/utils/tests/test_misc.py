@@ -1,10 +1,14 @@
+import datetime
 import logging
 import subprocess
 from unittest import mock
 
+from django.contrib.auth.models import User
 from django.test import TestCase
+from django.utils import timezone
 
 from orthos2.data.models.architecture import Architecture
+from orthos2.data.models.bmc import BMC
 from orthos2.data.models.domain import Domain
 from orthos2.data.models.machine import Machine
 from orthos2.data.models.networkinterface import NetworkInterface
@@ -12,6 +16,7 @@ from orthos2.data.models.serverconfig import ServerConfig
 from orthos2.data.models.system import System
 from orthos2.utils.machinechecks import nmap_check, ping_check
 from orthos2.utils.misc import (
+    add_offset_to_date,
     execute,
     get_domain,
     get_hostname,
@@ -283,3 +288,49 @@ class ChecksMethodTests(TestCase):
         for char in string:
             self.assertTrue(ord(char) > 0)
             self.assertTrue(ord(char) < 127)
+
+
+class AddOffsetToDateTests(TestCase):
+    fixtures = [
+        "orthos2/utils/tests/fixtures/machines.json",
+        "orthos2/frontend/tests/user/fixtures/users.json",
+    ]
+
+    def test_offset_uses_today_not_import_day(self) -> None:
+        """The default begin date must be evaluated on every call, not at import."""
+        fake_today = datetime.date(2031, 3, 10)
+        with mock.patch(
+            "orthos2.utils.misc.timezone.localdate", return_value=fake_today
+        ):
+            self.assertEqual(add_offset_to_date(5), datetime.date(2031, 3, 15))
+            self.assertEqual(add_offset_to_date(5, as_string=True), "2031-03-15")
+
+    def test_offset_explicit_begin_unchanged(self) -> None:
+        self.assertEqual(
+            add_offset_to_date(25, begin=datetime.date(2017, 12, 24)),
+            datetime.date(2018, 1, 18),
+        )
+
+    def test_vm_auto_reservation_not_in_past(self) -> None:
+        """A 30 day auto reservation must end 30 days after the current day."""
+        ServerConfig.objects.create(key="domain.validendings", value="orthos2.test")
+        machine = Machine.objects.get(fqdn="testsys.orthos2.test")
+        BMC.objects.filter(machine=machine).delete()
+        machine = Machine.objects.get(pk=machine.pk)
+        user = User.objects.get(username="user")
+        fake_today = timezone.localdate() + datetime.timedelta(days=60)
+
+        with mock.patch(
+            "orthos2.utils.misc.timezone.localdate", return_value=fake_today
+        ):
+            machine.reserve(
+                reason="VM auto reservation",
+                until=add_offset_to_date(30),  # type: ignore[arg-type]
+                user=user,
+            )
+
+        machine.refresh_from_db()
+        assert machine.reserved_until is not None
+        reserved_until = timezone.localtime(machine.reserved_until).date()
+        self.assertEqual(reserved_until, fake_today + datetime.timedelta(days=30))
+        self.assertGreater(reserved_until, fake_today)

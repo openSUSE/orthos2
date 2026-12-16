@@ -99,6 +99,7 @@ class ReserveMachineForm(forms.Form):
             cleaned_data = self.cleaned_data
         permanently = cleaned_data.get("permanently", False)
         until = cleaned_data.get("until")
+        today = timezone.localdate()
 
         if permanently:
             cleaned_data["until"] = None
@@ -107,11 +108,11 @@ class ReserveMachineForm(forms.Form):
                 "until",
                 "Please provide a reservation date or check 'Reserve permanently'.",
             )
-        elif until <= datetime.datetime.now().date():
+        elif until <= today:
             self.add_error(
                 "until", "Reservation date must be in the future (min. 1 day)."
             )
-        elif until > (datetime.datetime.now().date() + datetime.timedelta(days=90)):
+        elif until > (today + datetime.timedelta(days=90)):
             self.add_error("until", "Reservation period is limited (max. 90 days).")
 
         for version in (4, 6):
