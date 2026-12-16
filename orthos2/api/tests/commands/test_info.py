@@ -3,6 +3,8 @@ from django.urls import reverse  # type: ignore
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from orthos2.data.models import Machine
+
 
 class InfoTest(APITestCase):
     """
@@ -94,3 +96,44 @@ class InfoTest(APITestCase):
         self.assertEqual(
             json_response["data"]["url"], "http://pdu01.example.our-org.tld"
         )
+
+    def test_info_command_contains_virtualization_role(self) -> None:
+        """
+        Verify that the info command output contains the virtualization role.
+        """
+        # Arrange
+        Machine.objects.filter(fqdn="testsys.orthos2.test").update(
+            virtualization_role="xen_dom0"
+        )
+        url = reverse("api:machine")
+        url += "?fqdn=testsys.orthos2.test"
+
+        # Act
+        response = self.client.get(url, format="json")
+        json_response = response.json()
+
+        # Assert
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            json_response["data"]["virtualization_role"]["value"], "xen_dom0"
+        )
+        self.assertIn("virtualization_role", json_response["header"]["order"])
+
+    def test_query_virtualization_role(self) -> None:
+        """
+        Verify that QUERY finds machines by their virtualization role.
+        """
+        # Arrange
+        Machine.objects.filter(fqdn="testsys.orthos2.test").update(
+            virtualization_role="xen_dom0"
+        )
+        url = reverse("api:query")
+        body = {"data": "fqdn where virtualization_role = xen_dom0"}
+
+        # Act
+        response = self.client.post(url, body, format="json")
+        json_response = response.json()
+
+        # Assert
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(json_response["data"], [{"fqdn": "testsys.orthos2.test"}])

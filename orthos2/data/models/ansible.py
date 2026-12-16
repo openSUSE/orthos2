@@ -5,7 +5,7 @@ Ansible scan result models.
 import logging
 from datetime import datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Dict
 
 from django.db import models
 from django.utils import timezone
@@ -169,6 +169,9 @@ class AnsibleScanResult(models.Model):
         virt_role = facts.get("ansible_virtualization_role", "")
         virt_type = facts.get("ansible_virtualization_type", "")
         machine.vm_capable = virt_role == "host"
+        machine.virtualization_role = self._virtualization_role(
+            facts, virt_role, virt_type
+        )
 
         # Correct system type when Ansible identifies this machine as a VM guest
         # but it is currently labeled as a non-virtual system (e.g., BareMetal).
@@ -253,6 +256,27 @@ class AnsibleScanResult(models.Model):
         self._apply_xen_dom0_hardware(machine)
 
         machine.save()
+
+    @staticmethod
+    def _virtualization_role(
+        facts: Dict[str, Any], virt_role: str, virt_type: str
+    ) -> str:
+        """
+        Derive the virtualization role of a machine from its facts.
+        """
+        xen_fact = facts.get("ansible_local", {}).get("xen")
+        xen_role = xen_fact.get("role") if isinstance(xen_fact, dict) else ""
+        virt_role = virt_role or ""
+        virt_type = (virt_type or "").lower()
+        if xen_role == "dom0":
+            return "xen_dom0"
+        if xen_role == "guest" or (virt_role == "guest" and virt_type == "xen"):
+            return "xen_guest"
+        if virt_type == "kvm" and virt_role == "host":
+            return "kvm_host"
+        if virt_type == "kvm" and virt_role == "guest":
+            return "kvm_guest"
+        return "none"
 
     def _apply_xen_dom0_hardware(self, machine: "Machine") -> None:
         """

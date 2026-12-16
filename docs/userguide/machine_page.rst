@@ -63,6 +63,12 @@ If an administrator has enabled status-change mails (ServerConfig ``mail.notify.
 when a machine reserved by you goes down (it no longer answers to ping) or comes up again. The status is checked once
 a day and on every "Rescan Status", so the mail arrives at the next check after the change.
 
+If the Ansible scan finds that the machine is a virtualization host or guest, the *Overview* tab shows a badge with the
+virtualization role next to *General Information* and a row *Virtualization role* in the system information. Possible
+values are *KVM host*, *Xen dom0*, *Xen guest* and *KVM guest*; nothing is shown for other machines. In the machine
+list, a server icon marks *Xen dom0* and *KVM host* machines. A Xen dom0 shows the real hardware (RAM, CPU threads, cores
+and speed) of the host after the next *Rescan All*, not only the share of the dom0 itself.
+
 Journal
 #######
 

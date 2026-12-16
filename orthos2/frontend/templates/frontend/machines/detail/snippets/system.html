@@ -33,6 +33,12 @@
       <td class="th fw-bold">EFI Booted</td>
       <td>{{ machine.efi|boolean_image:15|safe }}</td>
     </tr>
+    {% if machine.virtualization_role != "none" %}
+    <tr>
+      <td class="th fw-bold">Virtualization role</td>
+      <td>{{ machine.get_virtualization_role_display }}</td>
+    </tr>
+    {% endif %}
     <tr>
       <td class="th fw-bold">VM Capable</td>
       <td>{{ machine.vm_capable|boolean_image:15|safe }}</td>

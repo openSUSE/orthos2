@@ -118,7 +118,7 @@ SSH ends up in the list of machines without a result.
 Orthos starts one ``ansible-playbook`` run with the playbook ``/usr/lib/orthos2/ansible/site.yml`` and a dynamic
 inventory plugin that reads the machine list from the task. The playbook gathers the standard Ansible facts and runs the
 custom facts in ``facts.d`` (``cpuinfo``, ``dmesg``, ``dmidecode``, ``efi``, ``hwinfo``, ``ipmi``, ``last``,
-``lsmod``, ``lspci``, ``lsscsi``, ``lsusb``). A callback plugin stores every host's facts as an *Ansible Result*
+``lsmod``, ``lspci``, ``lsscsi``, ``lsusb``, ``xen``). A callback plugin stores every host's facts as an *Ansible Result*
 (see the user guide page *Ansible Results*) and applies them to the machine right away.
 
 Machine fields filled by the scan:
@@ -129,8 +129,45 @@ Machine fields filled by the scan:
 - Primary disk size and type (the first of ``sda``, ``nvme0n1`` and ``vda`` that exists)
 - BIOS version and date, EFI, IPMI
 - VM capability (whether the machine is a virtualization host)
+- The virtualization role (``virtualization_role``), see below
 - The system type of a machine that Ansible identifies as a Xen or KVM guest, if it is registered as a non-virtual one
 - ``lspci``, ``lsmod``, ``lsusb``, ``lsscsi``, ``dmesg``, ``dmidecode``, ``hwinfo`` and the ``last`` logins
+
+The virtualization role is recomputed on every scan, so a machine that is no longer a host or guest goes back to
+*None*. It is derived in this order:
+
+- *Xen dom0*: the ``xen`` fact reports a dom0.
+- *Xen guest*: the ``xen`` fact reports a guest, or Ansible reports the role ``guest`` with the type ``xen``.
+- *KVM host*: Ansible reports the role ``host`` with the type ``kvm``.
+- *KVM guest*: Ansible reports the role ``guest`` with the type ``kvm``.
+- *None*: in all other cases.
+
+The ``virtualization_role`` field only labels the machine. It does not change the system type: a dom0 stays a
+*BareMetal* machine.
+
+Xen dom0 hardware
+*****************
+
+In a Xen dom0, the generic Ansible facts only describe the memory and the virtual CPUs of the dom0 itself, not the
+hardware of the host. The ``xen`` fact marks a machine as dom0 if ``/proc/xen/capabilities`` contains ``control_d``
+(``/proc/xen/privcmd`` also exists in guests, so it is not used). For a dom0, the fact runs ``xl info`` (or ``xm info``
+if ``xl`` does not exist). Therefore ``xl`` or ``xm`` must be installed in the dom0 and runnable by the configured SSH
+user.
+
+If the output contains a CPU count, Orthos replaces these fields with the values from ``xl info`` instead of the
+dom0's own share:
+
+- RAM amount (``total_memory``)
+- CPU threads (``nr_cpus``), cores and speed in MHz (``cpu_mhz``)
+- CPU sockets, only if the output also contains ``threads_per_core`` and ``cores_per_socket``
+
+The CPU model and flags still come from ``/proc/cpuinfo``, the CPU ID and the generic speed from ``dmidecode``. On a
+dom0 the speed is the clock measured by Xen (``cpu_mhz``), not the SMBIOS maximum, so it can differ from an identical
+bare-metal machine.
+
+``xl info`` needs root and the Ansible scan uses no privilege escalation for it, so the SSH user (``ssh.remote.user``)
+must be root for the override to work. With another user the role is still detected, but RAM and CPU keep the dom0's own
+share. The same happens if ``xl``/``xm`` is missing, fails or reports no CPU count.
 
 The scan ends with one of these outcomes, which are visible in the Orthos log and in the task result:
 

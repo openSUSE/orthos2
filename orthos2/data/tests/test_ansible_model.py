@@ -821,3 +821,115 @@ class AnsibleScanResultModelTest(TestCase):
         assert machine.ram_amount == 8000
         assert machine.cpu_threads == 4
         assert machine.cpu_speed == Decimal("3000")
+
+    def test_virtualization_role_default_none(self) -> None:
+        """Should default to none and stay none without virtualization facts."""
+        # Arrange
+        machine = Machine.objects.first()
+        assert machine is not None
+
+        # Act
+        machine.refresh_from_db()
+        applied = self._apply(self._get_minimal_facts())
+
+        # Assert
+        assert machine.virtualization_role == "none"
+        assert applied.virtualization_role == "none"
+
+    def test_role_xen_dom0_from_xen_fact(self) -> None:
+        """Should set xen_dom0 when the xen fact reports a dom0."""
+        # Arrange
+        facts = self._get_dom0_facts(info_raw=XL_INFO_DOM0_SAMPLE)
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.virtualization_role == "xen_dom0"
+
+    def test_role_xen_guest_from_ansible_facts(self) -> None:
+        """Should set xen_guest from the xen fact or from Ansible's role and type."""
+        # Arrange
+        from_fact = self._get_dom0_facts(role="guest")
+        from_ansible = self._get_minimal_facts()
+        from_ansible["ansible_virtualization_role"] = "guest"
+        from_ansible["ansible_virtualization_type"] = "xen"
+
+        # Act
+        role_from_fact = self._apply(from_fact).virtualization_role
+        role_from_ansible = self._apply(from_ansible).virtualization_role
+
+        # Assert
+        assert role_from_fact == "xen_guest"
+        assert role_from_ansible == "xen_guest"
+
+    def test_role_kvm_host_and_guest(self) -> None:
+        """Should map Ansible's kvm host and guest to the matching roles."""
+        # Arrange
+        host = self._get_minimal_facts()
+        host["ansible_virtualization_role"] = "host"
+        host["ansible_virtualization_type"] = "kvm"
+        guest = self._get_minimal_facts()
+        guest["ansible_virtualization_role"] = "guest"
+        guest["ansible_virtualization_type"] = "kvm"
+
+        # Act
+        role_host = self._apply(host).virtualization_role
+        role_guest = self._apply(guest).virtualization_role
+
+        # Assert
+        assert role_host == "kvm_host"
+        assert role_guest == "kvm_guest"
+
+    def test_role_reset_when_no_longer_dom0(self) -> None:
+        """Should go back to none when a former dom0 is no longer one."""
+        # Arrange
+        assert self._apply(self._get_dom0_facts()).virtualization_role == "xen_dom0"
+        facts = self._get_dom0_facts(role="none")
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.virtualization_role == "none"
+
+    def test_role_ignores_malformed_xen_fact(self) -> None:
+        """Should derive the role from the Ansible facts if the xen fact is no dict."""
+        # Arrange
+        for broken in ("error loading fact", None):
+            facts = self._get_minimal_facts()
+            facts["ansible_local"]["xen"] = broken
+            facts["ansible_virtualization_role"] = "guest"
+            facts["ansible_virtualization_type"] = "xen"
+
+            # Act
+            machine = self._apply(facts)
+
+            # Assert
+            assert machine.virtualization_role == "xen_guest"
+
+    def test_role_handles_missing_virtualization_type(self) -> None:
+        """Should not crash if Ansible reports no virtualization type."""
+        # Arrange
+        facts = self._get_minimal_facts()
+        facts["ansible_virtualization_role"] = None
+        facts["ansible_virtualization_type"] = None
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.virtualization_role == "none"
+
+    def test_role_virtualization_type_is_case_insensitive(self) -> None:
+        """Should accept the type in upper case."""
+        # Arrange
+        facts = self._get_minimal_facts()
+        facts["ansible_virtualization_role"] = "guest"
+        facts["ansible_virtualization_type"] = "XEN"
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.virtualization_role == "xen_guest"
