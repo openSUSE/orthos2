@@ -3,9 +3,12 @@ import logging
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.utils import timezone
+from django.utils.formats import date_format
 
+from orthos2.data.exceptions import ReleaseException
 from orthos2.data.models import Domain, DomainAdmin, Machine
 from orthos2.taskmanager.models import Task
+from orthos2.taskmanager.tasks.reservations import release_machine_if_expired
 from orthos2.utils.misc import get_domain, send_email
 
 logger = logging.getLogger("tasks")
@@ -34,8 +37,8 @@ Your Orthos password has been restored.
 
 Regards,
 Orthos""".format(
-                username=user.username, password=self.new_password  # type: ignore
-            )
+                username=user.username, password=self.new_password
+            )  # type: ignore
 
             send_email(user.email, subject, message)  # type: ignore
 
@@ -95,16 +98,31 @@ follow the instructions on the screen.""".format(
                     serialconsole_fqdn=machine.fqdn_domain.cscreen_server.fqdn  # type: ignore
                 )
 
+            reserved_until = machine.reserved_until
+            if reserved_until is None:
+                message += "\n\nThe machine reservation is permanent."
+            else:
+                message += (
+                    "\n\nRemember that the machine reservation ends at {}.".format(
+                        date_format(
+                            timezone.localtime(reserved_until), "SHORT_DATETIME_FORMAT"
+                        )
+                    )
+                )
+                # Reminders are sent by the daily check, so none follows for short reservations.
+                if (
+                    timezone.localdate(reserved_until) - timezone.localdate()
+                ).days >= 2:
+                    message += (
+                        " You'll get another email as reminder one day before the"
+                        " machine gets released automatically."
+                    )
             message += """
-
-Remember that the machine reservation ends at {reserved_until}. You'll get
-another email as reminder one day before the machine gets released automatically.
 Information about Orthos can be found here: {orthos2_instance}
 
 
 Regards,
 Orthos""".format(
-                reserved_until=machine.reserved_until,
                 orthos2_instance=settings.BASE_URL,
             )
 
@@ -122,8 +140,9 @@ class CheckReservationExpiration(Task):
     """
     Task that checks for a expiring reservation for one machine.
 
-    Emails get sent five, two and one day(s) before plus the day of expiration. If the expiration
-    date was yesterday, then we delete the reservation (release).
+    Once the end time of the reservation has passed, the machine is released. Before that, reminder
+    emails get sent five, two and one day(s) before the end plus on the day of expiration. No email
+    is sent for a machine that was released.
     """
 
     def __init__(self, fqdn: str) -> None:
@@ -131,35 +150,48 @@ class CheckReservationExpiration(Task):
 
     def execute(self) -> None:
         """Execute the task."""
-        today = timezone.localdate()
-
         try:
             machine = Machine.objects.get(fqdn=self.fqdn)
 
-            if not machine.reserved_by:
+            if not machine.reserved_by or machine.reserved_permanently:
                 return
 
             user = machine.reserved_by
-            delta = timezone.localdate(machine.reserved_until) - today
-
-            if delta.days > 5 or delta.days in {4, 3}:
-                logger.debug(
-                    "%sd left for %s@%s", delta.days, user.username, machine.fqdn  # type: ignore
+            reserved_until = machine.reserved_until
+            if reserved_until is None:
+                logger.warning(
+                    "Reservation of %s has no end date but is not permanent",
+                    machine.fqdn,
                 )
                 return
 
-            if delta.days < 0:
-                # release machine and return
-                machine.release(user)
+            if reserved_until <= timezone.now():
+                try:
+                    release_machine_if_expired(machine.pk)
+                except ReleaseException:
+                    logger.info(
+                        "Machine %s was already released, nothing to do", machine.fqdn
+                    )
                 return
 
-            elif delta.days == 1:
+            days = (timezone.localdate(reserved_until) - timezone.localdate()).days
+
+            if days > 5 or days in {4, 3}:
+                logger.debug(
+                    "%sd left for %s@%s", days, user.username, machine.fqdn  # type: ignore
+                )
+                return
+
+            reserved_until_text = date_format(
+                timezone.localtime(reserved_until), "SHORT_DATETIME_FORMAT"
+            )
+            if days == 1:
                 subject = "Reservation of {} expires tomorrow".format(machine.fqdn)
-            elif delta.days == 0:
+            elif days == 0:
                 subject = "Reservation of {} expires today".format(machine.fqdn)
             else:
                 subject = "Reservation of {} expires in {} days".format(
-                    machine.fqdn, delta.days
+                    machine.fqdn, days
                 )
 
             # Build base message
@@ -224,7 +256,7 @@ Orthos"""
             message = message.format(
                 username=user.username,  # type: ignore
                 fqdn=machine.fqdn,
-                reserved_until=machine.reserved_until,
+                reserved_until=reserved_until_text,
                 url=settings.BASE_URL + "/machine/" + str(machine.pk),
                 support_contact=machine.get_support_contact(),
             )
@@ -232,7 +264,7 @@ Orthos"""
             send_email(user.email, subject, message)  # type: ignore
 
         except User.DoesNotExist:
-            logger.error("User not found: id=%s", self.user_id)  # type: ignore
+            logger.error("User not found for reservation of %s", self.fqdn)
         except Machine.DoesNotExist:
             logger.error("Machine does not exist: fqdn=%s", self.fqdn)
         except Exception as e:
@@ -294,7 +326,7 @@ Orthos""".format(
             send_email(user.email, subject, message)  # type: ignore
 
         except User.DoesNotExist:
-            logger.error("User not found: id={}", self.user_id)
+            logger.error("User not found: id=%s", self.user_id)
         except Exception as e:
             logger.exception(e)
 
