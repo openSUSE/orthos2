@@ -256,6 +256,11 @@ File path(s) to private SSH keys. Multiple paths can be separated by a comma.
 In production mode (running e.g on Apache webserver), absolute paths should be used.
 Each SSH connection tries all keys until one of them matches.
 
+This setting is only used for the connections that Orthos opens itself with the Paramiko library (installations, MOTD,
+virtualization host setup, shutdown and reboot, serial console servers). The SSH login test, the network status check
+and the Ansible scan call the ``ssh`` command of the Orthos service user and use its default key and ``~/.ssh/config``
+instead. See :ref:`machine-checks-ssh`.
+
 Default: ``./keys/orthos2-master-test``
 
 Example: ``/root/.ssh/id_rsa_cobbler_server, /root/.ssh/id_rsa_sconsole``
@@ -284,8 +289,10 @@ Default: ``10``
 ``ssh.use.systemuser``
 =======================
 
-Whether SSH connections to machines use the local system user's own SSH configuration (e.g. ssh-agent/``~/.ssh``)
-instead of the key files configured in ``ssh.keys.paths``.
+Whether the SSH connections that Orthos opens with the Paramiko library use the local system user's own SSH
+configuration (``~/.ssh/config``, including its ``IdentityFile`` entries) instead of the key files configured in
+``ssh.keys.paths``. The ``ssh`` command and Ansible always use the system user's configuration, see
+:ref:`machine-checks-ssh`.
 
 Default: ``false``
 

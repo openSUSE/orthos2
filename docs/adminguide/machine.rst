@@ -131,12 +131,16 @@ Determined whether and how Orthos checks the accessibility of the machine.
 
 Example: Ping, SSH or SSH with login
 
+See :ref:`machine-checks` for what is checked and how.
+
 Collect system information
 ==========================
 
 Orthos can scan the machines and make them available to the system for information.
 
 Example: dmesg, dmicode etc.
+
+See :ref:`machine-checks` for which checks collect which data.
 
 TFTP server
 ===========
