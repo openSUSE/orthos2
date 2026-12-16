@@ -128,9 +128,37 @@ class AnsibleScanResultModelTest(TestCase):
         assert machine.cpu_physical == 2
         assert machine.cpu_cores == 8  # 2 * 4
         assert machine.cpu_threads == 16  # 8 * 2
-        assert machine.cpu_speed == Decimal("2.4")
+        assert machine.cpu_speed == Decimal("2400")
         assert machine.cpu_flags == "fpu vme de pse tsc msr"
         assert machine.cpu_id == "GenuineIntel"
+
+    def test_cpu_speed_stored_in_mhz(self) -> None:
+        """Should convert the GHz value of the cpuinfo fact to MHz."""
+        # Arrange
+        machine = Machine.objects.first()
+        assert machine is not None
+        cases = [
+            ({"cpuspeed": 2.4}, Decimal("2400")),
+            ({"cpuspeed": 3.1}, Decimal("3100")),
+            ({"cpuspeed": 0.0}, Decimal("0")),
+            ({}, Decimal("0")),
+            ({"cpuspeed": 2.395}, Decimal("2395")),
+        ]
+
+        for cpuinfo, expected in cases:
+            with self.subTest(cpuinfo=cpuinfo):
+                facts = self._get_minimal_facts()
+                facts["ansible_local"]["cpuinfo"] = cpuinfo
+                result = AnsibleScanResult.objects.create(
+                    machine=machine, facts_raw=facts, ansible_version="2.9.27"
+                )
+
+                # Act
+                result.apply_to_machine()
+
+                # Assert
+                machine.refresh_from_db()
+                assert machine.cpu_speed == expected
 
     def test_apply_to_machine_cpu_model_vendor_filtering(self) -> None:
         """Should skip vendor names when extracting CPU model."""

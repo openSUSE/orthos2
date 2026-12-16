@@ -90,9 +90,11 @@ class AnsibleScanResult(models.Model):
             )
             machine.cpu_threads = machine.cpu_cores * threads_per_core
 
-        machine.cpu_speed = Decimal(
+        # The fact reports GHz, the field is MHz; str() avoids float artefacts.
+        cpu_speed_ghz = (
             facts.get("ansible_local", {}).get("cpuinfo", {}).get("cpuspeed", 0.0)
         )
+        machine.cpu_speed = Decimal(str(cpu_speed_ghz)) * 1000
         machine.cpu_flags = (
             facts.get("ansible_local", {}).get("cpuinfo", {}).get("flags", "")
         )
