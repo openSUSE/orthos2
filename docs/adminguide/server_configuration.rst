@@ -89,6 +89,19 @@ Sender field of the emails sent by Orthos.
 
 Default: ``orthos-noreply@domain.de``
 
+``mail.notify.statuschange``
+============================
+
+Whether the user who reserved a machine gets an email when the machine goes down (no longer answers to ping) or
+comes up again. The status is compared during the machine status check (the daily ``DailyMachineChecks`` task and
+manual rescans), so a change is reported at the next check after it happened.
+
+No email is sent for machines that are not reserved, for administrative machines, for machines with connectivity
+checks disabled, or for machines that have never been checked before. Sending requires
+``orthos.debug.mail.send`` to be ``true`` as well.
+
+Default: ``false``
+
 ``mail.smtprelay.fqdn``
 =======================
 

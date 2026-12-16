@@ -59,6 +59,10 @@ The actions *Rescan Status*, *Rescan Installations* and *Rescan All* start a che
 comes from the Ansible scan, which only runs for *Rescan All*. The scan runs in the background, so the page shows the
 new values after it has finished. Details are in the administrator guide, :ref:`machine-checks`.
 
+If an administrator has enabled status-change mails (ServerConfig ``mail.notify.statuschange``), you get an email
+when a machine reserved by you goes down (it no longer answers to ping) or comes up again. The status is checked once
+a day and on every "Rescan Status", so the mail arrives at the next check after the change.
+
 Journal
 #######
 
