@@ -116,7 +116,8 @@ class AddCommand(BaseAPIView):
                                                 machine (superusers only).
                 virtualmachine <architecture> : Add a virtual machine on a specific
                                                 architecture.
-                bmc <fqdn>                    : Add a bmc to a machine.
+                bmc <fqdn>                    : Add a bmc to a machine
+                                                (superusers only).
                 manufacturer <name>           : Add a manufacturer (superusers only).
                 devicetype <name>             : Add a device type (superusers only).
                 serialconsoletype <name>      : Add a serial console type
@@ -541,6 +542,11 @@ class AddBMCCommandGet(BaseAPIView):
         """Return form for adding an BMC."""
         if isinstance(request.user, AnonymousUser) or not request.auth:
             return AuthRequiredSerializer().as_json
+
+        if not request.user.is_superuser:  # type: ignore
+            return ErrorMessage(
+                "Only superusers are allowed to perform this action!"
+            ).as_json
         fqdn = request.GET.get("fqdn", "")
         try:
             result = get_machine(fqdn, redirect_to="api:bmc_add_post", data=request.GET)
@@ -579,6 +585,11 @@ class AddBMCCommandPost(BaseAPIView):
         """Add BMC to machine."""
         if isinstance(request.user, AnonymousUser) or not request.auth:
             return AuthRequiredSerializer().as_json
+
+        if not request.user.is_superuser:  # type: ignore
+            return ErrorMessage(
+                "Only superusers are allowed to perform this action!"
+            ).as_json
         try:
             # FIXME: When you call /bmc/add/ the machine is add
             fqdn = request.path.split("/")[-2]

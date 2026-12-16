@@ -79,6 +79,61 @@ class AddBMCTest(APITestCase):
         self.assertEqual(BMC.objects.count(), 1)
 
 
+class AddBMCPermissionTest(APITestCase):
+    """Only superusers may add BMCs: a BMC controls where power actions and credentials are sent to."""
+
+    fixtures = [
+        "orthos2/api/fixtures/commands/add_bmc_post.json",
+        "orthos2/data/fixtures/systems.json",
+        "orthos2/data/fixtures/tests/test_machines.json",
+    ]
+
+    def setUp(self) -> None:
+        self.user = User.objects.create_user(
+            username="regularuser", email="user@orthos2.test", password="12345"
+        )
+        auth_token, _ = Token.objects.get_or_create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + auth_token.key)
+        System.objects.filter(pk=1).update(allowBMC=True)
+
+    def test_regular_user_get_is_rejected(self) -> None:
+        url = reverse("api:bmc_add_get")
+        response = self.client.get(url, {"fqdn": "test.testing.suse.de"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        json_response = response.json()
+        self.assertEqual(json_response["header"]["type"], "MESSAGE")
+        self.assertEqual(json_response["data"]["type"], "ERROR")
+        self.assertEqual(
+            json_response["data"]["message"],
+            "Only superusers are allowed to perform this action!",
+        )
+
+    def test_regular_user_post_is_rejected(self) -> None:
+        agent = RemotePowerType.objects.get(name="ipmilanplus")
+        url = reverse("api:bmc_add_post", kwargs={"fqdn": "test.testing.suse.de"})
+        data = {
+            "form": {
+                "fqdn": "evil-bmc.testing.suse.de",
+                "mac": "aa:bb:cc:dd:ee:66",
+                "username": "",
+                "password": "",
+                "fence_agent": agent.id,
+            }
+        }
+
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        json_response = response.json()
+        self.assertEqual(json_response["data"]["type"], "ERROR")
+        self.assertEqual(
+            json_response["data"]["message"],
+            "Only superusers are allowed to perform this action!",
+        )
+        self.assertFalse(BMC.objects.exists())
+
+
 class AddMachineTest(APITestCase):
     """Test the route /machine/add."""
 
