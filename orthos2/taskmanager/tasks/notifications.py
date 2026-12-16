@@ -1,8 +1,10 @@
 import logging
+from typing import Any, Dict
 
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.utils.formats import date_format
 
 from orthos2.data.exceptions import ReleaseException
@@ -372,3 +374,93 @@ Orthos
 
         except Machine.DoesNotExist:
             logger.error("Machine %s does not exist", self.fqdn)
+
+
+class SendMachineStatusChange(Task):
+    """
+    Inform the user who reserved a machine that it went down or came up again.
+
+    Queued by `MachineCheck` when the reachability of a reserved machine changed between two checks. `old` and
+    `new` are JSON-serialisable status snapshots with the keys `up`, `ipv4`, `ipv6`, `ssh` and `login`, and
+    `checked_at` is the ISO 8601 time of the check that noticed the change.
+    """
+
+    def __init__(
+        self, fqdn: str, old: Dict[str, Any], new: Dict[str, Any], checked_at: str
+    ) -> None:
+        self.fqdn = fqdn
+        self.old = old
+        self.new = new
+        self.checked_at = checked_at
+
+    @staticmethod
+    def _yes_no(value: Any) -> str:
+        return "yes" if value else "no"
+
+    def _format_checked_at(self) -> str:
+        checked_at = parse_datetime(self.checked_at)
+        if checked_at is None:
+            return self.checked_at
+        return timezone.localtime(checked_at).strftime("%Y-%m-%d %H:%M %Z")
+
+    def execute(self) -> None:
+        try:
+            machine = Machine.objects.get(fqdn=self.fqdn)
+        except Machine.DoesNotExist:
+            logger.error("Machine does not exist: fqdn=%s", self.fqdn)
+            return
+
+        user = machine.reserved_by
+        if user is None:
+            logger.debug("%s is no longer reserved, skip status mail", self.fqdn)
+            return
+        if not user.email:
+            logger.warning(
+                "User %s has no email address, skip status mail for %s",
+                user.username,
+                self.fqdn,
+            )
+            return
+
+        if self.new.get("up"):
+            subject = "{} is up again".format(machine.fqdn)
+            change = "is up again"
+        else:
+            subject = "{} is down".format(machine.fqdn)
+            change = "is down (it no longer answers to ping)"
+
+        message = """Hi {username},
+
+The machine {fqdn}, which is reserved by you, {change}.
+
+Status (previous check -> check at {checked_at}):
+
+  Ping (IPv4): {ipv4_old} -> {ipv4_new}
+  Ping (IPv6): {ipv6_old} -> {ipv6_new}
+  SSH:         {ssh_old} -> {ssh_new}
+  Login:       {login_old} -> {login_new}
+
+Orthos checks the status once a day and on every rescan, so the change happened
+at some point after the previous check. Details of the machine:
+
+  {url}
+
+
+Regards,
+Orthos""".format(
+            username=user.username,
+            fqdn=machine.fqdn,
+            change=change,
+            checked_at=self._format_checked_at(),
+            ipv4_old=self.old.get("ipv4"),
+            ipv4_new=self.new.get("ipv4"),
+            ipv6_old=self.old.get("ipv6"),
+            ipv6_new=self.new.get("ipv6"),
+            ssh_old=self._yes_no(self.old.get("ssh")),
+            ssh_new=self._yes_no(self.new.get("ssh")),
+            login_old=self._yes_no(self.old.get("login")),
+            login_new=self._yes_no(self.new.get("login")),
+            url=settings.BASE_URL + "/machine/" + str(machine.pk),
+        )
+
+        send_email(user.email, subject, message)

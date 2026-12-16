@@ -39,6 +39,7 @@ from .notifications import (
     CheckForPrimaryNetwork,
     CheckMultipleAccounts,
     CheckReservationExpiration,
+    SendMachineStatusChange,
     SendReservationInformation,
     SendRestoredPassword,
 )
@@ -86,6 +87,7 @@ __all__ = [
     "ReleaseExpiredReservations",
     "RegenerateMOTD",
     "RegenerateSerialConsole",
+    "SendMachineStatusChange",
     "SendReservationInformation",
     "SendRestoredPassword",
     "SetupMachine",

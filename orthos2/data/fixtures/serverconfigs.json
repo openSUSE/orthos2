@@ -67,6 +67,14 @@
     "model": "data.serverconfig",
     "pk": null,
     "fields": {
+      "key": "mail.notify.statuschange",
+      "value": "bool:false"
+    }
+  },
+  {
+    "model": "data.serverconfig",
+    "pk": null,
+    "fields": {
       "key": "setup.execute.command",
       "value": "/usr/bin/cobbler system edit --name={{machine.fqdn}}  --profile={{architecture}}:{{choice}} --netboot=True"
     }

@@ -55,6 +55,7 @@ from orthos2.taskmanager.tasks.notifications import (
     CheckForPrimaryNetwork,
     CheckMultipleAccounts,
     CheckReservationExpiration,
+    SendMachineStatusChange,
     SendReservationInformation,
     SendRestoredPassword,
 )
@@ -112,6 +113,7 @@ SINGLE_TASK_CLASSES: List[Type[Task]] = [
     ReleaseExpiredReservations,
     CheckMultipleAccounts,
     CheckForPrimaryNetwork,
+    SendMachineStatusChange,
     RegenerateSerialConsole,
     SetupMachine,
     DeactivateSerialOverLan,

@@ -3,6 +3,7 @@ import importlib
 from django.test import TestCase
 
 from orthos2.taskmanager.models import Task
+from orthos2.taskmanager.tasks import SendMachineStatusChange
 from orthos2.taskmanager.tasks.registry import (
     DAILY_TASK_CLASSES,
     SINGLE_TASK_CLASSES,
@@ -78,3 +79,12 @@ class RegistryTest(TestCase):
             imported = getattr(module, cls.__name__)
             self.assertIs(imported, cls)
             self.assertTrue(issubclass(imported, Task))
+
+    def test_send_machine_status_change_is_a_single_task(self) -> None:
+        """The status-change mail is queued by `MachineCheck` as a one-off task."""
+        # Arrange & Act
+        resolved = resolve_task_value(task_value(SendMachineStatusChange))
+
+        # Assert
+        self.assertIn(SendMachineStatusChange, SINGLE_TASK_CLASSES)
+        self.assertIsNotNone(resolved)

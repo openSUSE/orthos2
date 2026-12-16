@@ -1,5 +1,5 @@
 import logging
-from typing import Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from django.conf import settings
 from django.core.cache import cache
@@ -7,7 +7,8 @@ from django.utils import timezone
 from django.utils.formats import date_format
 
 from orthos2.data.models import Machine, ServerConfig
-from orthos2.taskmanager.models import Task
+from orthos2.taskmanager.models import Task, TaskManager
+from orthos2.taskmanager.tasks.notifications import SendMachineStatusChange
 from orthos2.utils.machinechecks import get_installations, get_status_ip, login_test
 from orthos2.utils.misc import sync, wrap80
 from orthos2.utils.prometheus import Prometheus
@@ -28,6 +29,21 @@ def _cached_probe_success_map(job: str) -> Dict[str, bool]:
         timeout=300,
     )
     return result if result is not None else {}
+
+
+def _status_snapshot(machine: Machine) -> Dict[str, Any]:
+    """
+    Return the reachability of a machine as a JSON-serialisable dict, as passed to `SendMachineStatusChange`.
+
+    A machine counts as "up" if it answers to ping or its SSH port is open.
+    """
+    return {
+        "up": bool(machine.status_ping or machine.status_ssh),
+        "ipv4": machine.get_status_ipv4_display(),
+        "ipv6": machine.get_status_ipv6_display(),
+        "ssh": bool(machine.status_ssh),
+        "login": bool(machine.status_login),
+    }
 
 
 class MachineCheck(Task):
@@ -113,6 +129,8 @@ class MachineCheck(Task):
         if self.machine is None:
             raise ValueError("Machine not set!")
 
+        old_status = _status_snapshot(self.machine)
+
         self.machine.status_ipv4 = Machine.StatusIP.UNREACHABLE
         self.machine.status_ipv6 = Machine.StatusIP.UNREACHABLE
         self.machine.status_ssh = False
@@ -156,6 +174,49 @@ class MachineCheck(Task):
                 bmc.save()
         self.online = bool(self.machine.status_login)
         self.machine.save()
+
+        self._notify_status_change(old_status, _status_snapshot(self.machine))
+
+    def _notify_status_change(
+        self, old_status: Dict[str, Any], new_status: Dict[str, Any]
+    ) -> None:
+        """
+        Queue a mail to the reserving user if the machine went down or came up again.
+
+        Nothing is queued if the status-change mails are disabled (ServerConfig `mail.notify.statuschange`), the
+        machine isn't reserved, is administrative or has its connectivity check disabled (the status is then forced to
+        "down"), or if the machine has never been checked before (the previous status is meaningless).
+        """
+        machine = self.machine
+        if machine is None:
+            raise ValueError("Machine not set!")
+
+        if old_status["up"] == new_status["up"]:
+            return
+        if machine.reserved_by is None:
+            return
+        if machine.administrative or machine.system.administrative:
+            return
+        if machine.check_connectivity == Machine.Connectivity.NONE:
+            return
+        never_checked = Machine._meta.get_field("last_check").get_default()
+        if machine.last_check is None or machine.last_check == never_checked:
+            return
+        if not ServerConfig.get_server_config_manager().bool_by_key(
+            "mail.notify.statuschange"
+        ):
+            return
+
+        logger.info(
+            "%s is %s, queue status mail",
+            self.fqdn,
+            "up again" if new_status["up"] else "down",
+        )
+        TaskManager.add(
+            SendMachineStatusChange(
+                self.fqdn, old_status, new_status, timezone.now().isoformat()
+            )
+        )
 
     def status_ip(self) -> None:
         """
