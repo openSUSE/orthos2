@@ -1,12 +1,9 @@
-# For test purposes:
-# Execute via:
-#
-# python3 /usr/lib/python3.*/site-packages/orthos2/utils/remote.py <cmd> <host>
-# python3 /usr/lib/python3.*/site-packages/orthos2/utils/remote.py ls gatria-1.arch.suse.de
-
 import logging
-from typing import List, Tuple
+import os
+import shlex
+from typing import List, Optional, Tuple
 
+from orthos2.data.models import ServerConfig
 from orthos2.utils.misc import execute
 
 logger = logging.getLogger("utils")
@@ -26,22 +23,39 @@ def single_quote(buf: str) -> str:
     return buf
 
 
+def _identity_options() -> str:
+    """Return `-i <key> ` for each configured existing key file, empty with the system user."""
+    if ServerConfig.ssh.bool_by_key("ssh.use.systemuser"):
+        return ""
+    options = ""
+    for path in ServerConfig.ssh.get_keys() or []:
+        if path and os.path.isfile(path):
+            options += "-i " + shlex.quote(path) + " "
+    return options
+
+
 def ssh_execute(
-    cmd: str, host: str, user: str = "root", log_error: bool = True
+    cmd: str, host: str, user: Optional[str] = None, log_error: bool = True
 ) -> Tuple[List[str], List[str], int]:
     """
     Get the output of a command remotly via SSH.
 
     :param cmd: The command to execute.
     :param host: The host on which the command should be executed.
-    :param user: The username on the host where the command should be executed.
+    :param user: The username on the host, the configured remote user if `None`.
     :param log_error: If True and ssh returns an error code, the stderr is written to the log.
     :returns: A tuple of (stdout, stderr, return_code).
     """
+    if user is None:
+        user = ServerConfig.ssh.get_remote_user()
     ssh_command = (
         "ssh -o UserKnownHostsFile=/dev/null "
         "-o StrictHostKeyChecking=no "
-        "-o ConnectTimeout=5 " + user + "@" + host + " " + single_quote(cmd)
+        "-o ConnectTimeout=5 "
+        + _identity_options()
+        + shlex.quote(user + "@" + host)
+        + " "
+        + single_quote(cmd)
     )
     (stdout, stderr, err) = execute(ssh_command)
     if err and log_error:
@@ -57,19 +71,23 @@ def ssh_execute(
     return stdout_split, stderr_split, err
 
 
-def scp_execute(source: str, target: str, user: str = "root") -> int:
+def scp_execute(source: str, target: str, user: Optional[str] = None) -> int:
     """
     Copy a file via SSH without host key checking.
 
     :param source: The full path and filename of the source.
     :param target: The full path and filename of the target.
-    :param user: The username used to connect to the target host.
+    :param user: The username on the target host, the configured remote user if `None`.
     :returns: 0 if everything went well.
     """
+    if user is None:
+        user = ServerConfig.ssh.get_remote_user()
     command = (
         "scp -o UserKnownHostsFile=/dev/null "
         "-o StrictHostKeyChecking=no "
         "-o ConnectTimeout=5 "
-        "{} {}@{}".format(source, user, target)
+        "{}{} {}".format(
+            _identity_options(), source, shlex.quote("{}@{}".format(user, target))
+        )
     )
     return execute(command)[2]

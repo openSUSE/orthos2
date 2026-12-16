@@ -33,6 +33,7 @@ class SSH(object):
         self._client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         self._sftp: Optional[SFTPClient] = None
         self._open = False
+        self._user: Optional[str] = None
         try:
             self._machine = Machine.objects.get(fqdn=fqdn)
         except Exception:
@@ -84,14 +85,20 @@ class SSH(object):
         self._client.close()
         self._open = False
 
-    def connect(self, user: str = "root", timeout: Optional[int] = None) -> None:
+    def connect(
+        self, user: Optional[str] = None, timeout: Optional[int] = None
+    ) -> None:
         """
         Connect to the specified server (in SSH.__init__()).
 
-        :param user: The user to use for connecting to the server.
+        :param user: The user to use for connecting to the server, the configured remote user if `None`.
         :param timeout: The timeout in seconds for the connection.
         """
         last_exception = None
+
+        if user is None:
+            user = ServerConfig.ssh.get_remote_user()
+        self._user = user
 
         if not timeout:
             timeout = ServerConfig.ssh.get_timeout()
@@ -167,7 +174,7 @@ class SSH(object):
         except Exception as e:
             if retry:
                 # reconnect
-                self.connect()
+                self.connect(user=self._user)
                 # avoid loops, therefore we set retry to False
                 return self.execute(
                     command,

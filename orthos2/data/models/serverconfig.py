@@ -1,5 +1,6 @@
 import datetime
 import logging
+import re
 from typing import List, Optional, cast
 
 from django.db import models
@@ -7,6 +8,10 @@ from django.db import models
 from orthos2.utils.misc import str_time_to_datetime
 
 logger = logging.getLogger("models")
+
+# Values end up in shell command lines and Ansible variables, so keep them strict.
+_REMOTE_USER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*\$?$")
+_BECOME_METHOD_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 class ServerConfigManager(models.Manager["ServerConfig"]):
@@ -139,6 +144,37 @@ class ServerConfigManager(models.Manager["ServerConfig"]):
 
 
 class ServerConfigSSHManager(ServerConfigManager):
+    def _get_validated(self, key: str, pattern: "re.Pattern[str]", default: str) -> str:
+        """Return the value of `key` if it matches `pattern`, otherwise `default`."""
+        try:
+            value = ServerConfig.objects.get(key=key).value
+        except ServerConfig.DoesNotExist:
+            return default
+        if not value:
+            return default
+        if not pattern.fullmatch(value):
+            logger.warning("Invalid value for %s, using %s", key, default)
+            return default
+        return value
+
+    def get_remote_user(self) -> str:
+        """Return the login user on the machines, `root` if unset or invalid."""
+        return self._get_validated("ssh.remote.user", _REMOTE_USER_RE, "root")
+
+    def get_become(self) -> bool:
+        """Return whether Ansible should escalate privileges after login."""
+        try:
+            obj = ServerConfig.objects.get(key="ssh.remote.become")
+        except ServerConfig.DoesNotExist:
+            return False
+        return obj.value.lower() == "bool:true"
+
+    def get_become_method(self) -> str:
+        """Return the Ansible become method, `sudo` if unset or invalid."""
+        return self._get_validated(
+            "ssh.remote.become.method", _BECOME_METHOD_RE, "sudo"
+        )
+
     def get_keys(self) -> Optional[List[str]]:
         """Return a list of file paths to SSH master keys for SSH authentication."""
         try:
