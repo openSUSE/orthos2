@@ -43,6 +43,7 @@ from .notifications import (
     SendRestoredPassword,
 )
 from .power import MachinePowercycle
+from .reservations import ReleaseExpiredReservations
 from .sconsole import RegenerateSerialConsole
 from .setup import SetupMachine
 from .sol import DeactivateSerialOverLan
@@ -82,6 +83,7 @@ __all__ = [
     "NetboxFetchManufacturer",
     "NetboxFetchNetworkInterface",
     "RegenerateCobbler",
+    "ReleaseExpiredReservations",
     "RegenerateMOTD",
     "RegenerateSerialConsole",
     "SendReservationInformation",

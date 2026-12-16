@@ -29,6 +29,24 @@ able to reserve machine objects. The following figure shows the machine object o
 
 
 
+.. _`reservation-expiry`:
+
+Expiry of reservations
+######################
+
+Reservations with an end time are released automatically. A machine is released within about five minutes after the
+end time of its reservation. Permanent reservations and administrative machines are never released automatically.
+
+.. warning::
+
+   **Upgrade note:** The automatic release is enforced from the first start of the Taskmanager after the upgrade. This
+   also applies to all reservations that have **already expired** before the upgrade: they are released within seconds
+   after the first start. Machines with *autoreinstall* enabled are reinstalled with their default profile when they are
+   released, and VM guests whose VM host has *Delete automatically* enabled are deleted. Review expired reservations
+   before upgrading and extend those that are still needed.
+
+See also :doc:`../userguide/daily_tasks` for the daily reminder emails.
+
 Machine fields description
 ##########################
 

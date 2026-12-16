@@ -1302,9 +1302,12 @@ class Machine(models.Model):
         }
 
     def is_reserved(self) -> bool:
-        if self.reserved_by:
+        """Return true if the machine has an active reservation, i.e. one that hasn't ended yet."""
+        if not self.reserved_by:
+            return False
+        if self.reserved_permanently or self.reserved_until is None:
             return True
-        return False
+        return self.reserved_until > timezone.now()
 
     is_reserved.boolean = True  # type: ignore
 
@@ -1502,7 +1505,8 @@ class Machine(models.Model):
         """Release machine."""
         from .reservationhistory import ReservationHistory
 
-        if not self.is_reserved():
+        # An expired reservation is not active anymore, but it still has to be released.
+        if not self.reserved_by:
             raise ReleaseException("Machine is not reserved.")
 
         if self.administrative:

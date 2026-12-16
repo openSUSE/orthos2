@@ -109,6 +109,34 @@ class ServerConfigManager(models.Manager["ServerConfig"]):
             )
         return datetime.datetime.strptime("00:00", "%H:%M").time()
 
+    def get_reservation_release_interval(self) -> int:
+        """
+        Return the seconds between two runs of the task releasing expired reservations.
+
+        Falls back to 300 seconds if the key doesn't exist or doesn't hold a positive integer.
+        """
+        default = 300
+        try:
+            obj = ServerConfig.objects.get(
+                key="tasks.reservations.release.interval.seconds"
+            )
+        except ServerConfig.DoesNotExist:
+            return default
+        try:
+            interval = int(obj.value)
+        except (TypeError, ValueError):
+            logger.warning(
+                "Reservation release interval is no integer, using %s seconds", default
+            )
+            return default
+        if interval <= 0:
+            logger.warning(
+                "Reservation release interval must be positive, using %s seconds",
+                default,
+            )
+            return default
+        return interval
+
 
 class ServerConfigSSHManager(ServerConfigManager):
     def get_keys(self) -> Optional[List[str]]:

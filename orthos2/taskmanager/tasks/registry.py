@@ -59,6 +59,7 @@ from orthos2.taskmanager.tasks.notifications import (
     SendRestoredPassword,
 )
 from orthos2.taskmanager.tasks.power import MachinePowercycle
+from orthos2.taskmanager.tasks.reservations import ReleaseExpiredReservations
 from orthos2.taskmanager.tasks.sconsole import RegenerateSerialConsole
 from orthos2.taskmanager.tasks.setup import SetupMachine
 from orthos2.taskmanager.tasks.sol import DeactivateSerialOverLan
@@ -108,6 +109,7 @@ SINGLE_TASK_CLASSES: List[Type[Task]] = [
     SendRestoredPassword,
     SendReservationInformation,
     CheckReservationExpiration,
+    ReleaseExpiredReservations,
     CheckMultipleAccounts,
     CheckForPrimaryNetwork,
     RegenerateSerialConsole,
