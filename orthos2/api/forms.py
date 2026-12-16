@@ -150,12 +150,21 @@ class ReserveMachineAPIForm(ReserveMachineForm, BaseAPIForm):
         for name, field in self.fields.items():
             result[name] = self.form_field_to_dict(field, name)
 
+        # The end hour is not part of the API dictionary.
+        result.pop("until_hour", None)
+
         for name in ("next_server_v4", "next_server_v6"):
             if name not in self._next_server_fields():
                 result.pop(name, None)
 
         result["until"]["prompt"] = "Duration (days)"
         result["until"]["type"] = "INTEGER"
+
+        result["until_hours"] = {
+            "type": "INTEGER",
+            "prompt": "Duration (hours, instead of days)",
+            "required": False,
+        }
 
         result["username"] = {
             "type": "STRING",
@@ -179,6 +188,7 @@ class ReserveMachineAPIForm(ReserveMachineForm, BaseAPIForm):
             "username",
             "reason",
             "until",
+            "until_hours",
             *self._next_server_fields(),
             "permanently",
         ]

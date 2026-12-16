@@ -1428,7 +1428,7 @@ class Machine(models.Model):
     def reserve(
         self,
         reason: str,
-        until: Optional[datetime.date],
+        until: Optional[Union[datetime.date, datetime.datetime]],
         user: Optional["User"] = None,
         reserve_for_user: Optional["User"] = None,
         next_server_v4: Optional[str] = None,
@@ -1436,6 +1436,9 @@ class Machine(models.Model):
     ) -> None:
         """
         Reserve machine. Pass until=None for a permanent reservation (superusers only).
+
+        ``until`` may be a date (the reservation ends at the end of that day), an aware datetime (used as is) or a
+        naive datetime (interpreted in the default time zone).
 
         The optional next server addresses override the DHCP next server for the duration of the
         reservation; empty values reset to the default (machine/domain TFTP server).
@@ -1487,10 +1490,18 @@ class Machine(models.Model):
         if until is None:
             self.reserved_until = None
         else:
-            until_dt = timezone.datetime.combine(until, timezone.datetime.max.time())  # type: ignore
-            self.reserved_until = timezone.make_aware(
-                until_dt, timezone.get_default_timezone()
-            )
+            # check datetime first, it is a subclass of date
+            if isinstance(until, datetime.datetime):
+                if timezone.is_naive(until):
+                    until = timezone.make_aware(until, timezone.get_default_timezone())
+                self.reserved_until = until
+            else:
+                until_dt = datetime.datetime.combine(
+                    until, datetime.datetime.max.time()
+                )
+                self.reserved_until = timezone.make_aware(
+                    until_dt, timezone.get_default_timezone()
+                )
 
         self.save()
 

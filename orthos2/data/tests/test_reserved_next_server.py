@@ -5,9 +5,11 @@ Tests for the next server override that is bound to a machine reservation.
 import datetime
 from typing import Any, Dict, List
 from unittest import mock
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import User
 from django.test import TestCase
+from django.utils import timezone
 
 from orthos2.data.exceptions import ReserveException
 from orthos2.data.models import BMC, Machine, ServerConfig
@@ -131,3 +133,43 @@ class ReservedNextServerTest(TestCase):
             self.machine = Machine.objects.get(pk=self.machine.pk)
             self._reserve(self.user, next_server_v4="192.0.2.10")
             self.assertFalse(sync.called)
+
+
+class ReserveUntilTypeTest(TestCase):
+    fixtures = [
+        "orthos2/utils/tests/fixtures/machines.json",
+        "orthos2/frontend/tests/user/fixtures/users.json",
+    ]
+
+    def setUp(self) -> None:
+        ServerConfig.objects.create(key="domain.validendings", value="orthos2.test")
+        self.machine = Machine.objects.get(fqdn="testsys.orthos2.test")
+        BMC.objects.filter(machine=self.machine).delete()
+        self.machine = Machine.objects.get(pk=self.machine.pk)
+        self.user = User.objects.get(username="user")
+
+    def _local_until(self) -> datetime.datetime:
+        self.machine.refresh_from_db()
+        assert self.machine.reserved_until is not None
+        return timezone.localtime(self.machine.reserved_until)
+
+    def test_reserve_with_datetime(self) -> None:
+        tz = ZoneInfo("Europe/Berlin")
+        end = datetime.datetime(2031, 3, 11, 14, tzinfo=tz)
+        self.machine.reserve("testing", end, user=self.user)
+        self.assertEqual(self._local_until(), end)
+        self.assertEqual(self._local_until().hour, 14)
+        self.assertEqual(self._local_until().minute, 0)
+        self.machine.reserve(
+            "testing", datetime.datetime(2031, 3, 12, 9), user=self.user
+        )
+        self.assertEqual(
+            self._local_until(), datetime.datetime(2031, 3, 12, 9, tzinfo=tz)
+        )
+
+    def test_reserve_with_date_unchanged(self) -> None:
+        self.machine.reserve("testing", datetime.date(2031, 3, 11), user=self.user)
+        end = self._local_until()
+        self.assertEqual(end.date(), datetime.date(2031, 3, 11))
+        self.assertEqual((end.hour, end.minute, end.second), (23, 59, 59))
+        self.assertEqual(end.microsecond, 999999)

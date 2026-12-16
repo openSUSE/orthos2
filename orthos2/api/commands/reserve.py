@@ -1,9 +1,12 @@
 import json
-from typing import Any, List, Union
+from datetime import datetime, timedelta
+from datetime import timezone as dt_timezone
+from typing import Any, Dict, List, Union
 
 from django.contrib.auth.models import AnonymousUser, User
 from django.http import HttpResponseRedirect, JsonResponse
 from django.urls import URLPattern, re_path
+from django.utils import timezone
 from rest_framework.request import Request
 
 from orthos2.api.commands.base import BaseAPIView, get_machine
@@ -17,6 +20,45 @@ from orthos2.api.serializers.misc import (
 )
 from orthos2.data.models import Machine
 from orthos2.utils.misc import add_offset_to_date, format_cli_form_errors
+
+
+def _parse_until_hours(value: Any) -> int:
+    """
+    Convert the ``until_hours`` request value to a positive integer.
+
+    :raises ValueError: If the value is not a positive integer.
+    """
+    if isinstance(value, bool):
+        raise ValueError("until_hours must be an integer")
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, str) and value.strip().isdecimal():
+        value = int(value.strip())
+    if not isinstance(value, int) or value <= 0:
+        raise ValueError("until_hours must be a positive integer")
+    return value
+
+
+def _is_set(value: Any) -> bool:
+    """Return whether a request value was actually provided."""
+    return value is not None and value != ""
+
+
+def apply_until_hours(data: Dict[str, Any], until_hours: int) -> None:
+    """
+    Convert a duration in hours into the ``until`` and ``until_hour`` form fields.
+
+    The end is now plus the duration, rounded up to the next full local hour. The arithmetic is done on aware
+    datetimes in UTC so that DST changes yield the correct wall-clock hour.
+
+    :raises OverflowError: If the resulting date is out of range.
+    """
+    end = timezone.now().astimezone(dt_timezone.utc) + timedelta(hours=until_hours)
+    if (end.minute, end.second, end.microsecond) != (0, 0, 0):
+        end = end.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    local_end: datetime = timezone.localtime(end)
+    data["until"] = local_end.strftime("%Y-%m-%d")
+    data["until_hour"] = local_end.hour
 
 
 class ReserveCommandGet(BaseAPIView):
@@ -34,6 +76,11 @@ Usage:
 
 Arguments:
     fqdn - FQDN or hostname of the machine.
+
+Form fields:
+    until       - Reservation duration in days (end of that day).
+    until_hours - Reservation duration in hours instead of days. The end is rounded up to the next full hour.
+                  Specify either 'until' or 'until_hours', not both.
 
 Example:
     RESERVE foo.domain.tld
@@ -94,6 +141,11 @@ Usage:
 Arguments:
     fqdn - FQDN or hostname of the machine.
 
+Form fields:
+    until       - Reservation duration in days (end of that day).
+    until_hours - Reservation duration in hours instead of days. The end is rounded up to the next full hour.
+                  Specify either 'until' or 'until_hours', not both.
+
 Example:
     RESERVE foo.domain.tld
 """
@@ -127,6 +179,12 @@ Example:
                 data["permanently"] = True
             elif permanently and not request.user.is_superuser:  # type: ignore
                 return ErrorMessage("Permanent reservation is not allowed.").as_json
+            elif _is_set(data.get("until_hours")):
+                if _is_set(data.get("until")):
+                    return ErrorMessage(
+                        "Specify either 'until' (days) or 'until_hours', not both."
+                    ).as_json
+                apply_until_hours(data, _parse_until_hours(data["until_hours"]))
             else:
                 # set 'until' field (=offset) to concrete date for form validation
                 data["until"] = add_offset_to_date(data["until"], as_string=True)
