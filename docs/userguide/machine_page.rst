@@ -40,7 +40,24 @@ Status
 - SSH: Orthos tries if it would be possible to establish an SSH connection.
 - Login: If a connection with SSH is possible, Orthos tries if a login is also possible.
 
-The scan behaviour of Orthos can be defined by an administrator for the respective machine object.
+The status is checked nightly if the daily machine checks are enabled, and whenever you start a scan of the machine.
+The ping and SSH port results come from the monitoring system, the login test is done by Orthos. How much is checked
+is defined by an administrator in the machine's *Check connectivity* setting. If it is set to *Disable*, all status
+fields show the machine as unreachable.
+
+Scanning a Machine
+##################
+
+The actions *Rescan Status*, *Rescan Installations* and *Rescan All* start a check of the machine:
+
+- Rescan Status: ping, SSH and login status only.
+- Rescan Installations: the installations found on the machine.
+- Rescan All: status, network status, installations and the hardware scan with Ansible.
+
+*Rescan Installations* and *Rescan All* are only available if *Collect system information* is enabled for the machine
+(an administrator can change that). The hardware information (CPU, RAM, disks, BIOS and the PCI, USB and SCSI lists)
+comes from the Ansible scan, which only runs for *Rescan All*. The scan runs in the background, so the page shows the
+new values after it has finished. Details are in the administrator guide, :ref:`machine-checks`.
 
 Journal
 #######

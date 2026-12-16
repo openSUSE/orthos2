@@ -9,7 +9,16 @@ from datetime import date, datetime, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formatdate
-from typing import TYPE_CHECKING, Iterable, List, Literal, Optional, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Iterable,
+    List,
+    Literal,
+    Mapping,
+    Optional,
+    Tuple,
+    Union,
+)
 
 from django import forms
 from django.conf import settings
@@ -157,15 +166,20 @@ def send_email(
 
 
 def execute(
-    command: str, cwd: Optional[Union[os.PathLike, str, bytes]] = None
+    command: str,
+    cwd: Optional[Union[os.PathLike, str, bytes]] = None,
+    env: Optional[Mapping[str, str]] = None,
 ) -> Tuple[str, str, int]:
     """
     Execute a (local) command and returns stdout, stderr and exit status.
 
     With `shell=True` the command needs to be a string. Otherwise the first element is set as shell
     which leads to issues.
+
+    If `env` is given, it is merged over the current environment for the child process only.
     """
     result = ("", "", 1)
+    child_env = None if env is None else {**os.environ, **env}
 
     try:
         process = subprocess.Popen(
@@ -175,6 +189,7 @@ def execute(
             stderr=subprocess.PIPE,
             shell=True,
             cwd=cwd,
+            env=child_env,
         )
         data = process.communicate()
 

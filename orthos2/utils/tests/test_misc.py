@@ -1,5 +1,6 @@
 import datetime
 import logging
+import os
 import subprocess
 from unittest import mock
 
@@ -268,6 +269,20 @@ class ChecksMethodTests(TestCase):
         # cat immediately hits EOF on a DEVNULL stdin instead of blocking for input.
         result = execute("cat")
         assert result[0] == ""
+        assert result[2] == 0
+
+    def test_execute_env_is_merged_into_environment(self) -> None:
+        """execute() merges env into the child environment only."""
+        result = execute("echo $FOO", env={"FOO": "bar"})
+        assert result[0] == "bar\n"
+        assert result[2] == 0
+        assert "FOO" not in os.environ
+
+    def test_execute_without_env_inherits_environment(self) -> None:
+        """execute() without env keeps inheriting the caller's environment."""
+        with mock.patch.dict(os.environ, {"ORTHOS_TEST_INHERIT": "yes"}):
+            result = execute("echo $ORTHOS_TEST_INHERIT")
+        assert result[0] == "yes\n"
         assert result[2] == 0
 
     def test_normalize_ascii(self) -> None:

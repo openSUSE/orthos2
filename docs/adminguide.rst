@@ -19,6 +19,7 @@ administration of the Orthos server will be discussed.
     Tokens <adminguide/tokens>
     Groups and Users <adminguide/groups_and_users>
     Machines <adminguide/machine>
+    Machine Checks <adminguide/machine_checks>
     Architectures <adminguide/architectures>
     Domains <adminguide/domains>
     Systems and Enclosures <adminguide/systems_and_enclosures>
