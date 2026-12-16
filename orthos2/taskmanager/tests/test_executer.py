@@ -9,7 +9,7 @@ from orthos2.taskmanager.models import DailyTask, SingleTask
 class ResetStaleRunningTasksTest(TestCase):
     def test_resets_stale_running_daily_task(self) -> None:
         task = DailyTask.objects.create(
-            name="DailyMachineChecks",
+            name="DailyNetboxFetch",
             module="orthos2.taskmanager.tasks.daily",
             running=True,
         )
@@ -21,7 +21,7 @@ class ResetStaleRunningTasksTest(TestCase):
 
     def test_leaves_non_running_daily_task_alone(self) -> None:
         task = DailyTask.objects.create(
-            name="DailyMachineChecks",
+            name="DailyNetboxFetch",
             module="orthos2.taskmanager.tasks.daily",
             running=False,
         )

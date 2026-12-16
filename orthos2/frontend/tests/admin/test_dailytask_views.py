@@ -141,7 +141,7 @@ class DailyTaskDetailedEditViewTest(TestCase):
         response = self.client.post(
             url,
             {
-                "task": "orthos2.taskmanager.tasks.daily.DailyMachineChecks",
+                "task": "orthos2.taskmanager.tasks.daily.DailyNetboxFetch",
                 "arguments": "[[], {}]",
                 "priority": 10,
                 "enabled": True,
@@ -149,7 +149,7 @@ class DailyTaskDetailedEditViewTest(TestCase):
         )
         assert response.status_code == 302
         self.dailytask.refresh_from_db()
-        assert self.dailytask.name == "DailyMachineChecks"
+        assert self.dailytask.name == "DailyNetboxFetch"
         assert self.dailytask.module == "orthos2.taskmanager.tasks.daily"
 
     def test_regular_user_post_does_not_update_dailytask(self) -> None:
@@ -158,7 +158,7 @@ class DailyTaskDetailedEditViewTest(TestCase):
         response = self.client.post(
             url,
             {
-                "task": "orthos2.taskmanager.tasks.daily.DailyMachineChecks",
+                "task": "orthos2.taskmanager.tasks.daily.DailyNetboxFetch",
                 "arguments": "[[], {}]",
                 "priority": 10,
                 "enabled": True,
