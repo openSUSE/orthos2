@@ -22,15 +22,15 @@ Overview
    * - Status check
      - Ping (IPv4/IPv6), SSH port, SSH login
      - Prometheus, plus a local SSH login test
-     - ``root`` through the ``ssh`` command
+     - ``ssh.remote.user`` (default ``root``) through the ``ssh`` command
    * - Machine check (``status``, ``installations`` and ``all``)
      - Network addresses and interface status (``ip a``), installations
      - Commands and scripts run on the machine over SSH
-     - ``root`` (``ssh`` command and Paramiko)
+     - ``ssh.remote.user`` (``ssh`` command and Paramiko)
    * - Ansible scan
      - Hardware: CPU, RAM, disks, BIOS, PCI/USB/SCSI lists, ``dmesg``, ``dmidecode``, ``hwinfo`` and more
      - Facts gathered by ``ansible-playbook``
-     - ``root`` (Ansible's own SSH)
+     - ``ssh.remote.user``, optionally with privilege escalation (Ansible's own SSH)
 
 All three are started in two ways:
 
@@ -73,8 +73,8 @@ The status check sets the ping, SSH and login status shown on the machine page, 
   names with ``ORTHOS2_PROMETHEUS_ICMP_IPV4_JOB`` (default ``icmp-arch-ipv4``), ``ORTHOS2_PROMETHEUS_ICMP_IPV6_JOB``
   (default ``icmp-arch-ipv6``) and ``ORTHOS2_PROMETHEUS_SSH_JOB`` (default ``ssh-arch``). A machine is reported as
   reachable only if the probe for its FQDN succeeded.
-- **Login:** Orthos runs ``ssh root@<fqdn> exit`` locally (see :ref:`machine-checks-ssh`). This is the only part of the
-  status check that does not use Prometheus.
+- **Login:** Orthos runs ``ssh <user>@<fqdn> exit`` locally, with ``<user>`` being ``ssh.remote.user`` (see
+  :ref:`machine-checks-ssh`). This is the only part of the status check that does not use Prometheus.
 
 How far the status check goes depends on the machine's *Check connectivity* setting:
 
@@ -148,13 +148,17 @@ On the Orthos server:
 
 - ``ansible-playbook`` must be installed and found in the ``PATH`` of the Orthos service user (the ``ansible-core``
   package). The playbook, the plugins and ``ansible.cfg`` are installed to ``/usr/lib/orthos2/ansible``.
-- The service user needs an SSH private key that is accepted by ``root`` on the machines, see
-  :ref:`machine-checks-ssh`.
+- An SSH private key that is accepted by the configured user (``ssh.remote.user``, default ``root``) on the machines,
+  either listed in ``ssh.keys.paths`` or available to the service user, see :ref:`machine-checks-ssh`.
 - For the status check, a Prometheus server with the probes described above, and ``ORTHOS2_PROMETHEUS_URL`` set.
 
 On the machines:
 
-- ``sshd`` running and the public key of the Orthos server in ``/root/.ssh/authorized_keys``.
+- ``sshd`` running and the public key of the Orthos server in the ``authorized_keys`` file of the configured user
+  (``/root/.ssh/authorized_keys`` for the default).
+- If ``ssh.remote.become`` is ``bool:true``, the configured user must be allowed to escalate privileges with
+  ``ssh.remote.become.method`` (default ``sudo``) without a password prompt, for example with a ``NOPASSWD`` entry in
+  ``sudoers``.
 - ``python3`` for Ansible. Optional tools that fill the corresponding fields if they exist: ``dmidecode``, ``hwinfo``,
   ``lspci``, ``lsusb``, ``lsscsi``, ``lsmod``, ``dmesg`` and ``ipmitool``/IPMI device nodes.
 
@@ -163,9 +167,9 @@ On the machines:
 SSH connections and keys
 ########################
 
-Orthos uses three different ways to open an SSH connection. They do not share their key configuration, and all of them
-log in as ``root`` on machines. The only exception is the connection to a serial console server, which uses the
-user ``_cscreen`` (see the setup guide).
+Orthos uses three different ways to open an SSH connection. All of them log in as the user ``ssh.remote.user``
+(default ``root``) on machines and honour ``ssh.keys.paths`` and ``ssh.use.systemuser``. The only exception is the
+connection to a serial console server, which uses the user ``_cscreen`` (see the setup guide).
 
 .. list-table::
    :header-rows: 1
@@ -181,16 +185,34 @@ user ``_cscreen`` (see the setup guide).
      - Honoured
    * - SSH login test, network status (``ip a``)
      - ``ssh`` command of the Orthos service user (``utils/remote.py``)
-     - Default identity and ``~/.ssh/config`` of the service user
-     - Ignored
+     - ``-i <key>`` for every existing file in ``ssh.keys.paths``, or the default identity and ``~/.ssh/config`` if
+       ``ssh.use.systemuser`` is ``true``
+     - Honoured
    * - Ansible scan
      - ``ansible-playbook`` run by the Orthos service user
-     - Default identity and ``~/.ssh/config`` of the service user
-     - Ignored
+     - ``-i <key>`` for every existing file in ``ssh.keys.paths`` (added to ``ansible_ssh_extra_args``), or the default
+       identity and ``~/.ssh/config`` if ``ssh.use.systemuser`` is ``true``
+     - Honoured
 
-For the status check, the network status and the Ansible scan to work, the key of the service user has to be accepted
-by the machines even if ``ssh.keys.paths`` points to a different key. The simplest setup is to use one key for all
-three: put it into the ``~/.ssh`` directory of the service user and list the same file in ``ssh.keys.paths``.
+When at least one listed key file exists, the ``ssh`` and ``scp`` commands and Ansible offer only those keys, plus keys
+from an SSH agent and ``IdentityFile`` lines from the ``~/.ssh/config`` of the service user. The default
+``~/.ssh/id_*`` files are then no longer tried. Paramiko uses only the configured keys. Without an existing key file
+the commands behave as before. Using one key for all three paths is the simplest setup.
+
+With ``ssh.use.systemuser`` set to ``true``, Paramiko takes the user name from a ``User`` line in ``~/.ssh/config`` if
+there is one. This overrides ``ssh.remote.user`` and ``_cscreen``. The ``ssh`` and ``scp`` commands and Ansible always
+use ``ssh.remote.user``.
+
+.. warning::
+
+   Before this was configurable, the ``ssh`` command and Ansible ignored ``ssh.keys.paths``. If your
+   ``ssh.keys.paths`` points to a key that the machines do not accept, list a key that is accepted there or set
+   ``ssh.use.systemuser`` to ``true`` before upgrading.
+
+Privilege escalation (``ssh.remote.become``, ``ssh.remote.become.method``) is only used by the Ansible scan. The
+Paramiko connections and the ``ssh`` and ``scp`` commands run their commands directly as the configured user. A user
+other than ``root`` therefore cannot be used for anything that needs root through these paths, for example the MOTD
+update and other writes over SFTP outside of the user's permissions.
 
 All connections disable host key checking, because machines get reinstalled often.
 

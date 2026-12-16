@@ -6,7 +6,7 @@ from unittest import mock
 from django.test import TestCase
 
 from orthos2.data.models import ServerConfig
-from orthos2.utils.remote import scp_execute, ssh_execute
+from orthos2.utils.remote import identity_files, scp_execute, ssh_execute
 
 OK: Tuple[str, str, int] = ("", "", 0)
 
@@ -110,3 +110,17 @@ class RemoteExecuteTest(TestCase):
             "scp -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no "
             "-o ConnectTimeout=5 -i {} /tmp/src svc@host:/tmp/dst".format(key)
         )
+
+    def test_identity_files_logs_missing_key_at_debug(self) -> None:
+        # Arrange
+        missing = os.path.join(self._tmp.name, "missing")
+        self._set("ssh.keys.paths", missing)
+        self._set("ssh.use.systemuser", "bool:false")
+
+        # Act
+        with mock.patch("orthos2.utils.remote.logger") as logger:
+            result = identity_files()
+
+        # Assert
+        assert result == []
+        assert missing in logger.debug.call_args[0]

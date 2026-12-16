@@ -23,15 +23,24 @@ def single_quote(buf: str) -> str:
     return buf
 
 
-def _identity_options() -> str:
-    """Return `-i <key> ` for each configured existing key file, empty with the system user."""
+def identity_files() -> List[str]:
+    """Return the configured key files that exist, empty with the system user."""
     if ServerConfig.ssh.bool_by_key("ssh.use.systemuser"):
-        return ""
-    options = ""
+        return []
+    files = []
     for path in ServerConfig.ssh.get_keys() or []:
-        if path and os.path.isfile(path):
-            options += "-i " + shlex.quote(path) + " "
-    return options
+        if not path:
+            continue
+        if os.path.isfile(path):
+            files.append(path)
+        else:
+            logger.debug("Skipping SSH key %s: not an existing file", path)
+    return files
+
+
+def _identity_options() -> str:
+    """Return `-i <key> ` for each configured existing key file."""
+    return "".join("-i " + shlex.quote(path) + " " for path in identity_files())
 
 
 def ssh_execute(
