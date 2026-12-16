@@ -231,6 +231,12 @@ Comment
 
 Free-text comment for this serial console configuration.
 
+BMC description
+###############
+
+Adding, editing and deleting BMCs, in the web frontend as well as with the ``ADD bmc``/``EDIT bmc``/``DELETE bmc`` API
+commands, is restricted to superusers, because a BMC determines where power actions and their credentials are sent to.
+
 REMOTE POWER description
 ########################
 
