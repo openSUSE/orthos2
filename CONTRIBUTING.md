@@ -38,4 +38,22 @@ This is enforced in two places:
 - **Locally**, via a `pre-commit` `commit-msg` hook. If you already have `pre-commit` set up for this repo, run `pre-commit install --hook-type commit-msg` once (in addition to your existing `pre-commit install`) to start linting your commit messages before they're created.
 - **In CI**, via the `commitlint` job in the "Coding Style" workflow, which runs on every pull request.
 
+## Docstrings
+
+Docstrings are checked by Codacy through [prospector](https://prospector.landscape.io/) (configuration in
+`.prospector.yaml`, rules from `pydocstyle`). The summary starts on the line after the opening quotes - also for
+docstrings that consist of a single line. The summary ends with a period and is separated from the description by a
+blank line:
+
+```python
+def is_reserved(self) -> bool:
+    """
+    Check whether the machine is currently reserved.
+
+    Reservations that have expired are not taken into account.
+    """
+```
+
+Run `prospector orthos2` locally to check your changes. Missing docstrings are not enforced.
+
 For security issues and the Code of Conduct please refer to the dedicated documents.
