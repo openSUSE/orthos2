@@ -207,6 +207,11 @@ further BMCs with the "+" button there.
 Adding, editing and deleting BMCs, in the web frontend as well as with the ``ADD bmc``/``EDIT bmc``/``DELETE bmc`` API
 commands, is restricted to superusers, because a BMC determines where power actions and their credentials are sent to.
 
+``ADD bmc <fqdn>`` adds a BMC to a machine. ``ADD enclosurebmc <name>`` adds a BMC to the enclosure of that name in the
+same way, with the same form and the same superuser restriction. ``EDIT bmc <id>`` and ``DELETE bmc <fqdn>`` work for
+the BMCs of machines and of enclosures; the owner of an existing BMC can't be changed. ``INFO enclosure <name>`` lists
+the BMCs of an enclosure, the primary BMC first, with masked passwords.
+
 Machine and enclosure BMCs
 ==========================
 
@@ -228,13 +233,20 @@ the LPAR fence agent) and the console uses the "s390" serial console type, so sh
 Primary
 =======
 
-Exactly one BMC of a machine is the primary one. The first BMC of a machine becomes the primary BMC automatically. Use
-the "Make primary" button (or the ``primary`` flag of the ``ADD bmc``/``EDIT bmc`` API commands) to promote another
-BMC; the previous primary BMC is demoted. When the primary BMC is deleted, the oldest remaining BMC becomes primary.
+Exactly one BMC of a machine is the primary one, and the same applies to the BMCs of an enclosure. The first BMC of a
+machine or enclosure becomes the primary BMC automatically. Use the "Make primary" button (or the ``primary`` flag of
+the ``ADD bmc``/``ADD enclosurebmc``/``EDIT bmc`` API commands) to promote another BMC; the previous primary BMC is
+demoted. When the primary BMC is deleted, the oldest remaining BMC becomes primary.
 
-Only the primary BMC is used for remote power, the IPMI serial console (``machine.bmc`` in serial console types and
-server configuration templates) and the ``bmc``/``bmc_*`` fields of the API. All BMCs are listed in the ``bmcs`` field
-of the API.
+Remote power and the IPMI serial console only use the own primary BMC of the machine. In serial console types it is
+available as the template variable ``bmc``.
+
+``machine.bmc`` and the ``bmc``/``bmc_*`` fields of the API return the primary effective BMC: the own primary BMC of
+the machine or, for a machine without own BMC, the primary BMC of its enclosure. All effective BMCs are listed in the
+``bmcs`` field of the API.
+
+Adding, editing or deleting a BMC of a machine and making it primary, in the web frontend, with the API or by a NetBox
+import, update the Cobbler system and the serial console configuration of the machine automatically.
 
 Cobbler
 =======

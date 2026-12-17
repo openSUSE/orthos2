@@ -12,7 +12,7 @@ from django.shortcuts import redirect  # type: ignore
 from django.urls import URLPattern, re_path, reverse  # type: ignore
 from rest_framework.request import Request
 
-from orthos2.api.commands.base import BaseAPIView, get_machine
+from orthos2.api.commands.base import BaseAPIView, get_enclosure, get_machine
 from orthos2.api.forms import (
     ArchitectureAPIForm,
     BMCAPIForm,
@@ -42,7 +42,7 @@ from orthos2.api.serializers.misc import (
     Message,
     Serializer,
 )
-from orthos2.data.models import BMC, Machine, RemotePower, SerialConsole
+from orthos2.data.models import BMC, Enclosure, Machine, RemotePower, SerialConsole
 from orthos2.data.models.networkinterface import NetworkInterface
 from orthos2.data.models.remotepowertype import RemotePowerType
 from orthos2.utils.misc import (
@@ -60,6 +60,7 @@ class Add:
     SERIALCONSOLE = "serialconsole"
     REMOTEPOWER = "remotepower"
     BMC = "bmc"
+    ENCLOSUREBMC = "enclosurebmc"
     REMOTEPOWERDEVICE = "remotepowerdevice"
     MANUFACTURER = "manufacturer"
     DEVICETYPE = "devicetype"
@@ -79,6 +80,7 @@ class Add:
         SERIALCONSOLE,
         REMOTEPOWER,
         BMC,
+        ENCLOSUREBMC,
         REMOTEPOWERDEVICE,
         MANUFACTURER,
         DEVICETYPE,
@@ -118,6 +120,8 @@ class AddCommand(BaseAPIView):
                                                 architecture.
                 bmc <fqdn>                    : Add a bmc to a machine
                                                 (superusers only).
+                enclosurebmc <name>           : Add a bmc to an enclosure
+                                                (superusers only).
                 manufacturer <name>           : Add a manufacturer (superusers only).
                 devicetype <name>             : Add a device type (superusers only).
                 serialconsoletype <name>      : Add a serial console type
@@ -142,6 +146,7 @@ class AddCommand(BaseAPIView):
         ADD serialconsole foo.domain.tld
         ADD remotepower foo.domain.tld
         ADD bmc foo.domain.tld
+        ADD enclosurebmc Rack01
         ADD manufacturer Dell
         ADD devicetype PowerEdge
         ADD serialconsoletype Telnet
@@ -232,6 +237,18 @@ class AddCommand(BaseAPIView):
 
             return redirect(
                 "{}?fqdn={}".format(reverse("api:bmc_add_get"), sub_arguments[0])
+            )
+
+        elif item == Add.ENCLOSUREBMC:
+            if len(sub_arguments) != 1:
+                return ErrorMessage(
+                    "Invalid number of arguments for 'enclosurebmc'!"
+                ).as_json
+
+            return redirect(
+                "{}?name={}".format(
+                    reverse("api:enclosurebmc_add_get"), sub_arguments[0]
+                )
             )
 
         elif item == Add.MANUFACTURER:
@@ -527,6 +544,39 @@ class AddMachineCommand(BaseAPIView):
         return ErrorMessage("\n{}".format(format_cli_form_errors(form))).as_json
 
 
+def _create_bmc(owner: Any, cleaned_data: Any) -> Union[JsonResponse, None]:
+    """
+    Create a BMC for the owner (a machine or an enclosure) from validated form data.
+
+    Return an error response if the BMC can't be created and ``None`` on success.
+    """
+    try:
+        fence_agent = RemotePowerType.objects.get(name=cleaned_data["fence_agent"])
+    except RemotePowerType.DoesNotExist:
+        return ErrorMessage(
+            "Remote power type '{}' does not exist!".format(cleaned_data["fence_agent"])
+        ).as_json
+    owner_field = "enclosure" if isinstance(owner, Enclosure) else "machine"
+    try:
+        bmc = BMC(
+            **{owner_field: owner},
+            fqdn=cleaned_data["fqdn"],
+            mac=cleaned_data["mac"],
+            username=cleaned_data["username"],
+            password=cleaned_data["password"],
+            fence_agent=fence_agent,
+            ip_address_v4=cleaned_data.get("ip_address_v4"),
+            ip_address_v6=cleaned_data.get("ip_address_v6"),
+            # The first BMC of an owner becomes primary in any case.
+            primary=cleaned_data.get("primary", False),
+        )
+        bmc.save()
+    except Exception as e:
+        logger.exception(e)
+        return ErrorMessage("Something went wrong!").as_json
+    return None
+
+
 class AddBMCCommandGet(BaseAPIView):
     URL_POST = "/bmc/add/{fqdn}"
 
@@ -606,35 +656,114 @@ class AddBMCCommandPost(BaseAPIView):
         form = BMCAPIForm(data, machine=machine)
 
         if form.is_valid():
-            try:
-                cleaned_data = form.cleaned_data
-                try:
-                    fence_agent = RemotePowerType.objects.get(
-                        name=cleaned_data["fence_agent"]
-                    )
-                except RemotePowerType.DoesNotExist:
-                    return ErrorMessage(
-                        "Remote power type '{}' does not exist!".format(
-                            cleaned_data["fence_agent"]
-                        )
-                    ).as_json
-                bmc = BMC(
-                    machine=machine,
-                    fqdn=cleaned_data["fqdn"],
-                    mac=cleaned_data["mac"],
-                    username=cleaned_data["username"],
-                    password=cleaned_data["password"],
-                    fence_agent=fence_agent,
-                    ip_address_v4=cleaned_data.get("ip_address_v4"),
-                    ip_address_v6=cleaned_data.get("ip_address_v6"),
-                    # The first BMC of a machine becomes primary in any case.
-                    primary=cleaned_data.get("primary", False),
-                )
-                bmc.save()
-            except Exception as e:
-                logger.exception(e)
-                return ErrorMessage("Something went wrong!").as_json
+            error = _create_bmc(machine, form.cleaned_data)
+            if error is not None:
+                return error
+            return Message("Ok.").as_json
 
+        return ErrorMessage("\n{}".format(format_cli_form_errors(form))).as_json
+
+
+class AddEnclosureBMCCommandGet(BaseAPIView):
+    URL_POST = "/enclosurebmc/add/{name}"
+
+    @staticmethod
+    def get_urls() -> List[URLPattern]:
+        return [
+            re_path(
+                r"^enclosurebmc/add",
+                AddEnclosureBMCCommandGet.as_view(),
+                name="enclosurebmc_add_get",
+            ),
+        ]
+
+    def get(
+        self, request: Request, *args: Any, **kwargs: Any
+    ) -> Union[JsonResponse, HttpResponseRedirect]:
+        """
+        Return form for adding a BMC to an enclosure.
+        """
+        if isinstance(request.user, AnonymousUser) or not request.auth:
+            return AuthRequiredSerializer().as_json
+
+        if not request.user.is_superuser:  # type: ignore
+            return ErrorMessage(
+                "Only superusers are allowed to perform this action!"
+            ).as_json
+        name = request.GET.get("name", "")
+        try:
+            result = get_enclosure(
+                name,
+                redirect_to="api:enclosurebmc_add_get",
+                data=request.GET,
+                redirect_key_replace="name",
+            )
+            if isinstance(result, Serializer):
+                return result.as_json
+            elif isinstance(result, HttpResponseRedirect):
+                return result
+            enclosure = result
+        except Exception as e:
+            return ErrorMessage(str(e)).as_json
+
+        form = BMCAPIForm(enclosure=enclosure)
+
+        input_serializer = InputSerializer(
+            form.as_dict(),
+            self.URL_POST.format(name=enclosure.name),
+            form.get_order(),
+        )
+        return input_serializer.as_json
+
+
+class AddEnclosureBMCCommandPost(BaseAPIView):
+    URL_POST = "/enclosurebmc/add/{name}"
+
+    @staticmethod
+    def get_urls() -> List[URLPattern]:
+        return [
+            re_path(
+                r"^enclosurebmc/add/(?P<name>[^/]+)/$",
+                AddEnclosureBMCCommandPost.as_view(),
+                name="enclosurebmc_add_post",
+            ),
+        ]
+
+    def post(
+        self, request: Request, *args: Any, **kwargs: Any
+    ) -> Union[JsonResponse, HttpResponseRedirect]:
+        """
+        Add BMC to enclosure.
+        """
+        if isinstance(request.user, AnonymousUser) or not request.auth:
+            return AuthRequiredSerializer().as_json
+
+        if not request.user.is_superuser:  # type: ignore
+            return ErrorMessage(
+                "Only superusers are allowed to perform this action!"
+            ).as_json
+        try:
+            result = get_enclosure(
+                kwargs["name"],
+                redirect_to="api:enclosurebmc_add_get",
+                data=request.GET,
+                redirect_key_replace="name",
+            )
+            if isinstance(result, Serializer):
+                return result.as_json
+            elif isinstance(result, HttpResponseRedirect):
+                return result
+            enclosure = result
+        except Exception as e:
+            return ErrorMessage(str(e)).as_json
+
+        data = json.loads(request.body.decode("utf-8")).get("form", "")
+        form = BMCAPIForm(data, enclosure=enclosure)
+
+        if form.is_valid():
+            error = _create_bmc(enclosure, form.cleaned_data)
+            if error is not None:
+                return error
             return Message("Ok.").as_json
 
         return ErrorMessage("\n{}".format(format_cli_form_errors(form))).as_json

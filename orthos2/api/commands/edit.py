@@ -1873,7 +1873,7 @@ class EditBMCCommand(BaseAPIView):
     )
 
     HELP_SHORT = "Edits a BMC in the database."
-    HELP = """Edits a BMC in the database (superusers only).
+    HELP = """Edits a BMC of a machine or of an enclosure in the database (superusers only).
 
     Usage:
         EDIT bmc <id>
@@ -1907,7 +1907,7 @@ class EditBMCCommand(BaseAPIView):
                 "BMC with id '{}' does not exist!".format(bmc_id)
             ).as_json
 
-        form = BMCAPIForm(machine=bmc.machine)
+        form = BMCAPIForm(machine=bmc.machine, enclosure=bmc.enclosure)
         for field_name in form._query_fields:  # type: ignore
             form.fields[field_name].initial = getattr(bmc, field_name)
         fields = form.as_dict()
@@ -1937,7 +1937,7 @@ class EditBMCCommand(BaseAPIView):
                 "BMC with id '{}' does not exist!".format(bmc_id)
             ).as_json
 
-        form = BMCAPIForm(data, machine=bmc.machine)
+        form = BMCAPIForm(data, machine=bmc.machine, enclosure=bmc.enclosure)
 
         if form.is_valid():
             try:

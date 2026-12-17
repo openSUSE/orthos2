@@ -1597,7 +1597,7 @@ class DeleteBMCCommand(BaseAPIView):
     ARGUMENTS = (["fqdn"],)
 
     HELP_SHORT = "Deletes a BMC from the database."
-    HELP = """Deletes a BMC from the database (superusers only).
+    HELP = """Deletes a BMC of a machine or of an enclosure from the database (superusers only).
 
     Usage:
         DELETE bmc <fqdn>

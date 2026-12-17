@@ -510,7 +510,11 @@ class DeleteSerialConsoleAPIForm(forms.Form, BaseAPIForm):
 class BMCAPIForm(forms.Form, BaseAPIForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         machine = kwargs.pop("machine", None)
+        enclosure = kwargs.pop("enclosure", None)
+        if machine is not None and enclosure is not None:
+            raise ValueError("A BMC belongs to either a machine or an enclosure.")
         self.machine = machine
+        self.enclosure = enclosure
 
         super().__init__(*args, **kwargs)
         self._query_fields = (
@@ -565,7 +569,7 @@ class BMCAPIForm(forms.Form, BaseAPIForm):
         cleaned_data = super().clean()
         if cleaned_data is None:
             return None
-        bmc = BMC(machine=self.machine, **cleaned_data)
+        bmc = BMC(machine=self.machine, enclosure=self.enclosure, **cleaned_data)
         bmc.clean_content()
         # A BMC saves directly, bypassing Machine.save()'s own "{system} systems
         # cannot use a BMC" check - without this, a disallowed BMC could be
