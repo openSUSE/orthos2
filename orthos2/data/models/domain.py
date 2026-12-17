@@ -217,7 +217,6 @@ class Domain(models.Model):
 
         :returns: The list of setup records from the TFTP server.
         """
-
         if not self.cobbler_server:
             logger.warning("No Cobbler server available for '%s'", self.name)
             return {}

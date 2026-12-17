@@ -65,7 +65,6 @@ def get_tftp_server(machine: "Machine") -> Optional["Machine"]:
 
     Machine > Domain
     """
-
     if machine.tftp_server:
         server = machine.tftp_server
     elif machine.fqdn_domain.tftp_server:

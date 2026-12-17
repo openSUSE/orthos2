@@ -83,7 +83,6 @@ class DeactivateSerialOverLanTaskTest(TestCase):
         self, mocked_ssh: mock.MagicMock
     ) -> None:
         """Task should execute SOL deactivation over SSH on the cscreen server."""
-
         machine = Machine.objects.get(pk=2)
         machine.fqdn_domain.__class__.objects.filter(pk=machine.fqdn_domain.pk).update(
             cscreen_server=machine
@@ -113,7 +112,6 @@ class DeactivateSerialOverLanTaskTest(TestCase):
         self, mocked_ssh: mock.MagicMock
     ) -> None:
         """Task should not attempt SSH when no serial console server is configured."""
-
         machine = Machine.objects.get(pk=2)
         machine.fqdn_domain.__class__.objects.filter(pk=machine.fqdn_domain.pk).update(
             cscreen_server=None

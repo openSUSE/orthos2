@@ -34,7 +34,6 @@ class RegenerateCobbler(Task):
         """
         Executes the task.
         """
-
         if settings.DEBUG and not ServerConfig.get_server_config_manager().bool_by_key(
             "orthos.debug.dhcp.write"
         ):

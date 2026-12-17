@@ -143,7 +143,6 @@ class RemotePower(models.Model):
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         """Check values before saving the remote power object. Do only save if type is set."""
-
         errors: List[ValidationError] = []
         fence = self.get_remotepower_fence()
         if fence.device == "rpowerdevice":
