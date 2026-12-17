@@ -44,8 +44,13 @@ The objects are taken from the machine object or the respective entries at the m
 
 ``ipmi.user`` and ``ipmi.password`` are the username and password of the machine's BMC. If the BMC has neither, the
 server configuration keys ``serialconsole.ipmi.username`` and ``serialconsole.ipmi.password`` are used instead. A BMC
-that only has a password (e.g. the IPMI of IBM Power ASMI) gets an empty user, which is written as ``''`` so that
-``-U {{ ipmi.user }}`` still passes an empty argument. Don't put quotes around ``{{ ipmi.user }}`` in the command.
+that only has a password (e.g. the IPMI of IBM Power ASMI) gets an empty user.
+
+Orthos 2 quotes both values for screen where needed, so that ipmitool gets them exactly as stored, including spaces,
+quotes, ``&``, ``$`` and backslashes. An empty user is written as ``''``, so ``-U {{ ipmi.user }}`` still passes an
+empty argument. Don't put quotes around ``{{ ipmi.user }}`` or ``{{ ipmi.password }}`` in the command, and use these
+two variables instead of ``bmc.username`` and ``bmc.password``, which are not quoted. Line breaks are not possible in
+a screen command line, so a BMC username or password with a line break makes the cscreen configuration fail.
 
 Has IPMI SOL
 ============

@@ -1,7 +1,7 @@
 from django.test import TestCase
 
-from orthos2.data.models import BMC, Machine, ServerConfig
-from orthos2.data.models.serialconsole import resolve_ipmi_credentials
+from orthos2.data.models import BMC, Machine, SerialConsole, ServerConfig
+from orthos2.data.models.serialconsole import resolve_ipmi_credentials, screenrc_quote
 
 
 class ResolveIPMICredentialsTests(TestCase):
@@ -63,6 +63,35 @@ class ResolveIPMICredentialsTests(TestCase):
         self.assertEqual(result, ("default-user", "default-password"))
 
 
+class ScreenrcQuoteTests(TestCase):
+    """
+    Tests for quoting values for a screenrc command line.
+
+    The expected values were checked against screen 5.0.2: inside single quotes, screen takes every character literally.
+    """
+
+    def test_safe_value_unchanged(self) -> None:
+        self.assertEqual(
+            screenrc_quote("Admin_1@bmc.example-2:x=y,%+/"),
+            "Admin_1@bmc.example-2:x=y,%+/",
+        )
+
+    def test_empty_value(self) -> None:
+        self.assertEqual(screenrc_quote(""), "''")
+
+    def test_special_characters_single_quoted(self) -> None:
+        self.assertEqual(screenrc_quote('a&b c"$x\\y^#<>'), "'a&b c\"$x\\y^#<>'")
+
+    def test_single_quote(self) -> None:
+        self.assertEqual(screenrc_quote("a'b"), "'a'\\''b'")
+
+    def test_line_breaks_rejected(self) -> None:
+        for value in ("a\nb", "a\rb", "a\x00b"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    screenrc_quote(value)
+
+
 class SerialConsoleCommandRecordTests(TestCase):
     """
     Tests for the cscreenrc record of an IPMI serial console.
@@ -104,3 +133,41 @@ class SerialConsoleCommandRecordTests(TestCase):
 
         # Assert
         self.assertIn("-U default-user -P default-password sol activate", record)
+
+    def test_password_special_characters_rendered_verbatim(self) -> None:
+        # Act
+        record = self._render("admin", "a&b c'd\"$x<y>")
+
+        # Assert
+        self.assertIn("-U admin -P 'a&b c'\\''d\"$x<y>' sol activate", record)
+
+    def test_username_special_characters_quoted(self) -> None:
+        # Act
+        record = self._render("ad min", "secret")
+
+        # Assert
+        self.assertIn("-U 'ad min' -P secret sol activate", record)
+
+    def test_password_with_template_syntax_rendered_verbatim(self) -> None:
+        # Act
+        record = self._render("admin", "{{ x }}{% if %}{#")
+
+        # Assert
+        self.assertIn("-P '{{ x }}{% if %}{#' sol activate", record)
+
+    def test_command_field_is_rendered_as_template(self) -> None:
+        # Arrange
+        BMC.objects.filter(pk=1).update(username="admin", password="a b")
+        machine = Machine.objects.get(pk=2)
+        machine.serialconsole.stype.command = "{{ command }}"
+        machine.serialconsole.stype.save()
+        SerialConsole.objects.filter(pk=machine.serialconsole.pk).update(
+            command="ipmitool -U {{ ipmi.user }} -P {{ ipmi.password }} sol activate"
+        )
+        machine = Machine.objects.get(pk=2)
+
+        # Act
+        record = str(machine.serialconsole.get_command_record())
+
+        # Assert
+        self.assertIn("-L ipmitool -U admin -P 'a b' sol activate", record)

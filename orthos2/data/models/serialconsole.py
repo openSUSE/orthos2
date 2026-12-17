@@ -1,11 +1,12 @@
 import logging
+import re
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
 from django.template import Context, Template
-from django.utils.safestring import SafeString, mark_safe
+from django.utils.safestring import SafeString
 
 from .serialconsoletype import SerialConsoleType
 from .serverconfig import ServerConfig
@@ -18,6 +19,26 @@ if TYPE_CHECKING:
     )
 
 logger = logging.getLogger("models")
+
+
+_SCREENRC_SAFE = re.compile(r"[A-Za-z0-9@%+=:,./_-]+")
+
+
+def screenrc_quote(value: str) -> str:
+    """
+    Quote a value so that screen passes it as one literal argument from a screenrc command line.
+
+    Inside single quotes, screen takes every character literally, so the value is single-quoted. An embedded single
+    quote ends the quoting, is escaped with a backslash, and the quoting starts again. Values that consist only of
+    safe characters stay unquoted.
+
+    :raises ValueError: If the value contains a line break or a NUL byte, which a screenrc line can't hold.
+    """
+    if any(char in value for char in ("\n", "\r", "\x00")):
+        raise ValueError("Value for the screenrc contains a line break or a NUL byte")
+    if _SCREENRC_SAFE.fullmatch(value):
+        return value
+    return "'" + value.replace("'", "'\\''") + "'"
 
 
 def resolve_ipmi_credentials(bmc: Optional["BMC"]) -> Tuple[str, str]:
@@ -238,12 +259,13 @@ A value of 1 might end up in console=ttyS1 kernel command line paramter.""",
 
         bmc = self.machine.bmc if self.machine.has_bmc() else None
         username, password = resolve_ipmi_credentials(bmc)
-        # An empty username must stay an argument, otherwise ipmitool takes the next option as the username.
+        # An empty username becomes '' and stays an argument, otherwise ipmitool takes the next option as the username.
         ipmi: Dict[str, str] = {
-            "user": username or mark_safe("''"),
-            "password": password,
+            "user": screenrc_quote(username),
+            "password": screenrc_quote(password),
         }
 
+        # The cscreenrc is no HTML file, so autoescaping would only corrupt the values.
         context = Context(
             {
                 "machine": self.machine,
@@ -255,11 +277,14 @@ A value of 1 might end up in console=ttyS1 kernel command line paramter.""",
                 "command": self.command,
                 "port": self.port,
                 "console_server": self.console_server,
-            }
+            },
+            autoescape=False,
         )
-        # Render the template twice, to support templates in the command string, which
-        # is a template argument itself
-        return Template(Template(prefix + template).render(context)).render(context)
+        # The command field may contain template variables itself. Render it on its own instead of rendering the whole
+        # result a second time, which would also interpret template syntax in values such as the BMC password.
+        if self.command:
+            context["command"] = Template(self.command).render(context)
+        return Template(prefix + template).render(context)
 
     def get_comment_record(self) -> SafeString:
         """Return cscreen comment for serial console."""
