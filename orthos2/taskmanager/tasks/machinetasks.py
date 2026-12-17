@@ -19,9 +19,10 @@ logger = logging.getLogger("tasks")
 
 def _cached_probe_success_map(job: str) -> Dict[str, bool]:
     """
-    Fetch `Prometheus.probe_success_map(job)`, cached briefly so a fleet-wide nightly rescan
-    (many `MachineCheck` task instances running close together) only queries Prometheus once
-    per job rather than once per machine.
+    Fetch `Prometheus.probe_success_map(job)`, cached briefly.
+
+    This way a fleet-wide nightly rescan (many `MachineCheck` task instances running close together)
+    only queries Prometheus once per job rather than once per machine.
     """
     result = cache.get_or_set(
         f"prometheus_probe_success_map:{job}",
@@ -121,7 +122,9 @@ class MachineCheck(Task):
 
     def status(self) -> None:
         """
-        Checks ping, SSH and login status. Ping (IPv4/IPv6) and SSH-port reachability are
+        Checks ping, SSH and login status.
+
+        Ping (IPv4/IPv6) and SSH-port reachability are
         sourced from Prometheus (the mgmt_cluster monitoring stack scrapes blackbox_exporter
         probes for every host and BMC); only the SSH login test is still performed locally,
         since no exporter can test a real login without being handed credentials.

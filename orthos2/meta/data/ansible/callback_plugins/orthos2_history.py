@@ -33,7 +33,9 @@ class CallbackModule(CallbackBase):
     CALLBACK_NEEDS_ENABLED = True
 
     def v2_runner_on_ok(self, result: "CallbackTaskResult"):
-        """Capture successful task results"""
+        """
+        Capture successful task results.
+        """
         host = result._host.get_name()
         task_name = result._task.get_name()
 

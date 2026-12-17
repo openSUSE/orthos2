@@ -507,8 +507,7 @@ class QueryField:
 
     def get_db_function_length(self) -> Tuple["QueryField", Dict[str, Length]]:
         """
-        Return a tuple with a valid DB field name for querying string length and its corresponding
-        DB function.
+        Return a tuple with a valid DB field name for querying string length and its corresponding DB function.
 
         Example:
             ('comment_length', Length('comment'))
@@ -611,8 +610,7 @@ class APIQuery:
 
     def _prepare_query(self) -> None:
         """
-        Split raw query string into field and condition section (if available) and preprocesses the
-        data.
+        Split raw query string into field and condition section (if available) and preprocesses the data.
 
         Example:
             "<fields> where <condition> <conjunction> <condition> ..." ->
@@ -862,8 +860,9 @@ class APIQuery:
 
     def _add_dynamic_fields(self, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """
-        Fields which are non-database fields needs to be queried and added separately using
-        the primary key. If the primary key wasn't requested, remove it.
+        Fields which are non-database fields needs to be queried and added separately using the primary key.
+
+        If the primary key wasn't requested, remove it.
         """
         for machine in rows:
             for dynamic_field, _values in QueryField.DYNAMIC_FIELDS.items():
@@ -922,8 +921,7 @@ class APIQuery:
 
     def get_theader(self) -> List[Dict[str, str]]:
         """
-        Return fields for table header with verbose name specified in the model or manually in
-        class `QueryField`.
+        Return fields for table header with verbose name specified in the model or manually in class `QueryField`.
         """
         result: List[Dict[str, str]] = []
 

@@ -191,8 +191,9 @@ class Command(BaseCommand):
         self, directory: pathlib.Path, overwrite: bool = False
     ) -> None:
         """
-        This creates the directory that Orthos 2 needs to store the additional configuration files,
-        for Django (as we want to take the defaults from our built-in settings.py file).
+        Create the directory that Orthos 2 needs to store the additional configuration files.
+
+        The files are for Django (as we want to take the defaults from our built-in settings.py file).
         """
         self.stdout.write(
             f"Creating Orthos 2 configuration directory and files in: {directory}"
@@ -276,6 +277,7 @@ class Command(BaseCommand):
     ) -> None:
         """
         This creates the configuration for Orthos 2 to store the results of the Ansible playbook.
+
         Assumes parent directory exists.
         """
         self.stdout.write(

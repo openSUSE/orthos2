@@ -136,8 +136,9 @@ def dailytask_switch(request: HttpRequest, id: int) -> HttpResponseRedirect:
 @login_required
 def dailytask_toggle_running(request: HttpRequest, id: int) -> HttpResponseRedirect:
     """
-    Forcibly flip the 'running' flag - recovery for a task stuck as running
-    because the taskmanager process was killed/restarted mid-execution.
+    Forcibly flip the 'running' flag.
+
+    This is the recovery for a task stuck as running because the taskmanager process was killed/restarted mid-execution.
     """
     if not request.user.is_superuser:  # type: ignore
         raise PermissionDenied

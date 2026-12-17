@@ -1,5 +1,7 @@
 """
-Utility module that wraps functionality that is related to Cobbler. This is assuming that the used Cobbler server
+Utility module that wraps functionality that is related to Cobbler.
+
+This is assuming that the used Cobbler server
 has version 4.0.0 or newer.
 """
 
@@ -65,7 +67,6 @@ def get_tftp_server(machine: "Machine") -> Optional["Machine"]:
 
     Machine > Domain
     """
-
     if machine.tftp_server:
         server = machine.tftp_server
     elif machine.fqdn_domain.tftp_server:
@@ -127,8 +128,8 @@ def login_required(
     Decorator to ensure that the user is logged in. This only works for "CobblerServer".
     """
 
-    # noinspection PyProtectedMember
     def wrapper(self: "CobblerServer", *args: P.args, **kwargs: P.kwargs) -> R:
+        # noinspection PyProtectedMember
         # type checkers don't support block level disable comments
         if not (
             self._token  # type: ignore[reportPrivateUsage]
@@ -143,8 +144,9 @@ def login_required(
 
 class CobblerServer:
     """
-    A short-lived class that will execute a required task related to a machine and should be thrown away after the task
-    has finished.
+    A short-lived class that will execute a required task related to a machine.
+
+    It should be thrown away after the task has finished.
     """
 
     def __init__(self, domain: "Domain"):
@@ -995,7 +997,9 @@ class CobblerServer:
     @login_required
     def get_profiles(self, architecture: str) -> List[str]:
         """
-        Get all profiles for a given architecture. This assumes that the architecture is part of the profile name
+        Get all profiles for a given architecture.
+
+        This assumes that the architecture is part of the profile name
         prefix in Cobbler.
 
         :param architecture: Architecture name.

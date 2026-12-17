@@ -123,6 +123,10 @@ mypy orthos2
 
 Pre-commit hooks automatically run `black` and `isort` on commit.
 
+Docstrings are linted by Codacy via prospector (`.prospector.yaml`, `prospector orthos2` to run it locally). The
+summary goes on the line after the opening `"""`, even for one-line docstrings (pydocstyle D213), and ends with a
+period. Missing docstrings are not enforced.
+
 ### Django Management
 
 ```bash

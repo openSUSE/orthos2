@@ -97,8 +97,9 @@ class TaskExecuter(Thread):
 
     def reset_stale_running_tasks(self) -> None:
         """
-        Clear the 'running' flag left behind on tasks that were mid-execution
-        when the taskmanager process last stopped (crash, restart, kill -9).
+        Clear the 'running' flag left behind on tasks that were mid-execution.
+
+        The flag is left behind when the taskmanager process last stopped (crash, restart, kill -9).
         This process just started and tracks no threads yet, so any task
         still marked running in the database is necessarily stale, not
         actually in progress.

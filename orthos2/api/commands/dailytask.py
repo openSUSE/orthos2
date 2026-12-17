@@ -1,6 +1,7 @@
 """
-Command classes for the DailyTask "execute now" and "enable/disable" actions that used to be
-custom Django Admin buttons on DailyTaskAdmin.
+Command classes for the DailyTask "execute now" and "enable/disable" actions.
+
+They used to be custom Django Admin buttons on DailyTaskAdmin.
 """
 
 from datetime import timedelta

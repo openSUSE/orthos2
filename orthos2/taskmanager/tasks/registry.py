@@ -1,6 +1,7 @@
 """
-Authoritative list of schedulable `Task` subclasses, used to power the "Task" choice
-field on `SingleTask`/`DailyTask` forms.
+Authoritative list of schedulable `Task` subclasses.
+
+It is used to power the "Task" choice field on `SingleTask`/`DailyTask` forms.
 
 This is deliberately independent of the `__all__` re-exports in
 `orthos2.taskmanager.tasks.__init__`, which exist purely as import convenience for

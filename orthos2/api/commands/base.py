@@ -13,8 +13,8 @@ from orthos2.data.models.enclosure import Enclosure
 
 def getException() -> str:
     """
-    Use this function to create error messages when an Exception happens during
-    processing of client commands.
+    Use this function to create error messages when an Exception happens during processing of client commands.
+
     Typically Exceptions during command processing are caught and returned like that:
         except Exception as e:
             logger.exception(e)
@@ -42,8 +42,9 @@ def get_machine(
     redirect_key_replace: str = "fqdn",
 ) -> Machine:
     """
-    Look up FQDN in the database and return one machine object if found or raise corresponding
-    exception if something went wrong.
+    Look up FQDN in the database and return one machine object.
+
+    Raise the corresponding exception if something went wrong.
 
     The hostname is often sufficient for the lookup, so try the hostname (hostname + '.') first.
     """
@@ -84,8 +85,9 @@ def get_enclosure(
     redirect_key_replace: str = "fqdn",
 ) -> Enclosure:
     """
-    Look up name in the database and return one enclosure object if found or raise corresponding
-    exception if something went wrong.
+    Look up name in the database and return one enclosure object.
+
+    Raise the corresponding exception if something went wrong.
     """
     if not name:
         raise ValueError("Requires <name> argument!")
@@ -124,8 +126,9 @@ def get_remotepowerdevice(
     redirect_key_replace: str = "fqdn",
 ) -> RemotePowerDevice:
     """
-    Look up fqdn in the database and return one remote power device object if found or raise corresponding
-    exception if something went wrong.
+    Look up fqdn in the database and return one remote power device object.
+
+    Raise the corresponding exception if something went wrong.
     """
     if not fqdn:
         raise ValueError("Requires <name> argument!")

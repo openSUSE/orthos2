@@ -77,8 +77,7 @@ class Manufacturer(models.Model):
         cls, netbox_manufacturer_id: Optional[int]
     ) -> Optional["Manufacturer"]:
         """
-        Resolve a NetBox manufacturer ID to an Orthos2 `Manufacturer`,
-        creating it the first time Orthos2 sees it.
+        Resolve a NetBox manufacturer ID to an Orthos2 `Manufacturer`, creating it the first time Orthos2 sees it.
 
         Looks up by `netbox_id` first, falling back to `name` (which is
         unique) and backfilling `netbox_id` onto a match instead of creating

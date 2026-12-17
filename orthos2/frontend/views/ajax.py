@@ -89,7 +89,6 @@ def task_result(request: HttpRequest, task_id: uuid.UUID) -> JsonResponse:
 @check_permissions(key="machine_id")
 def deactivate_sol(request: HttpRequest, machine_id: int) -> JsonResponse:
     """Deactivate the machine SOL session and return result as JSON."""
-
     try:
         machine = Machine.objects.get(pk=machine_id)
         # Keep queueing logic in the model layer so permissions and validation stay centralized.

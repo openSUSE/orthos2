@@ -34,7 +34,9 @@ class TokenListView(SuperuserRequiredMixin, ListView):  # type: ignore
 
 class DeleteToken(SuperuserRequiredMixin, DeleteView):  # type: ignore
     """
-    Keyed on the owning user's id, not the token's key, so the secret key
+    Delete a token, keyed on the owning user's id.
+
+    The token's key is not used, so the secret key
     never ends up in a URL (browser history, server access logs, referers).
     """
 

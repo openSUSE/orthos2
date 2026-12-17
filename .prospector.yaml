@@ -1,0 +1,61 @@
+strictness: none
+doc-warnings: true
+test-warnings: false
+
+ignore-paths:
+  - build
+  - node_modules
+  - docs
+  - orthos2.egg-info
+ignore-patterns:
+  - '.*/migrations/.*'
+
+# Configured separately via .pylintrc
+pylint:
+  run: false
+
+pycodestyle:
+  run: true
+  options:
+    # Same limit as .pylintrc; the default of 79 does not match the black configuration
+    max-line-length: 120
+
+pyflakes:
+  run: true
+
+mccabe:
+  run: true
+
+dodgy:
+  run: true
+
+# Docstring convention: the summary starts on the second line (D213), even for one-line docstrings:
+#
+#     """
+#     Summary.
+#     """
+pydocstyle:
+  run: true
+  disable:
+    # Missing docstrings are not enforced (consistent with .pylintrc)
+    - D100
+    - D101
+    - D102
+    - D103
+    - D104
+    - D105
+    - D106
+    - D107
+    # D200: allow the summary on its own line for short docstrings
+    - D200
+    # D203 conflicts with D211, D212 conflicts with D213 (our choice)
+    - D203
+    - D212
+    # Not followed by the code base: imperative mood, "This" as first word, section underlines
+    - D401
+    - D404
+    - D406
+    - D407
+    - D413
+    # D415 is a superset of D400, which stays enabled
+    - D415

@@ -101,6 +101,7 @@ class RemotePower(models.Model):
     def clean_fence_agent(self) -> None:
         """
         Validate the fence_agent field to ensure it is of type "hypervisor".
+
         This method is called automatically by Django's validation system.
         """
         if not self.fence_agent:
@@ -143,7 +144,6 @@ class RemotePower(models.Model):
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         """Check values before saving the remote power object. Do only save if type is set."""
-
         errors: List[ValidationError] = []
         fence = self.get_remotepower_fence()
         if fence.device == "rpowerdevice":
@@ -191,7 +191,9 @@ class RemotePower(models.Model):
 
     def get_remotepower_fence(self) -> "RemotePowerType":
         """
-        Get the fence agent for the remote power object. This is giving you either the directly set fence agent, the
+        Get the fence agent for the remote power object.
+
+        This is giving you either the directly set fence agent, the
         remote power device fence agent or the BMC fence agent.
 
         :returns: The fence agent for the remote power object
@@ -265,7 +267,7 @@ class RemotePower(models.Model):
 
     def _perform(self, action: str) -> str:
         """
-        Perform a power action on machine associated to the object
+        Perform a power action on machine associated to the object.
 
         :param action: The action to perform. Mustbe 'on', 'off', 'reboot' or 'status'
         :returns: A string as retrieved from the underlying power switch tool
@@ -280,7 +282,8 @@ class RemotePower(models.Model):
 
     def get_credentials(self) -> Tuple[str, str]:
         """
-        Return username and password for a login on the switching device
+        Return username and password for a login on the switching device.
+
         Use Values from the approrpriate device object, If they don't exist
         fall back to the server config. If that does not exist either, raise an
         exception.

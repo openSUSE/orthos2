@@ -160,6 +160,7 @@ class RemotePowerDevice(models.Model):
     def clean_fence_agent(self) -> None:
         """
         Validate the fence_agent field to ensure it is of type "hypervisor".
+
         This method is called automatically by Django's validation system.
         """
         if not self.fence_agent:

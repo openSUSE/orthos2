@@ -1,6 +1,5 @@
 """
-Module which contains functionality related to the custom Serializer that is responsible for the "ServerConfig"
-model.
+Module which contains functionality related to the custom Serializer that is responsible for the "ServerConfig" model.
 """
 
 from typing import Dict

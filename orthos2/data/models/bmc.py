@@ -30,10 +30,11 @@ logger = logging.getLogger("models")
 class BMC(models.Model):
     class StatusIP:
         """
-        Mirrors `orthos2.data.models.machine.Machine.StatusIP` (same integer values, so the
-        values stored here remain comparable against `Machine.StatusIP.*`). Duplicated instead
-        of imported because `machine.py` already imports `BMC`, so importing `Machine` here
-        would create a circular import.
+        Mirror `orthos2.data.models.machine.Machine.StatusIP`.
+
+        The integer values are the same, so the values stored here remain comparable against
+        `Machine.StatusIP.*`. Duplicated instead of imported because `machine.py` already imports `BMC`,
+        so importing `Machine` here would create a circular import.
         """
 
         UNREACHABLE = 0
@@ -153,7 +154,9 @@ class BMC(models.Model):
 
     def fetch_netbox_record(self) -> Dict[str, Any]:
         """
-        Fetch the NetBox record of this NetworkInterface objects. This will attempt to search either the Virtual Machine
+        Fetch the NetBox record of this NetworkInterface objects.
+
+        This will attempt to search either the Virtual Machine
         or DCIM endpoint, depending on the System type of the machine.
 
         :returns: An empty dict in case no network interface could be found in NetBox that matches the MAC of this

@@ -70,8 +70,7 @@ class Libvirt(VirtualizationAPI):
 
     def get_image_list(self) -> Tuple[List[str], List[Tuple[str, str]]]:
         """
-        Return the available architectures and the full image list (over all available
-        architectures).
+        Return the available architectures and the full image list (over all available architectures).
 
         Return format:
             (
@@ -503,7 +502,8 @@ class Libvirt(VirtualizationAPI):
         return True
 
     def _remove(self, vm: "Machine") -> bool:
-        """Wrapper function for removing a VM (destroy domain > undefine domain).
+        """
+        Wrapper function for removing a VM (destroy domain > undefine domain).
 
         :return: Bool whether the VM could successfully be removed via virsh from Hypervisor
         """

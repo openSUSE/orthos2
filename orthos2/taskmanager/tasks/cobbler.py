@@ -22,7 +22,9 @@ class RegenerateCobbler(Task):
 
     def _get_domains(self) -> QuerySet["Domain"]:
         """
-        Returns network domain(s) for which Cobbler entries should be regenerated. Return all if no
+        Returns network domain(s) for which Cobbler entries should be regenerated.
+
+        Return all if no
         domain ID is given.
         """
         if self._domain_id:
@@ -34,7 +36,6 @@ class RegenerateCobbler(Task):
         """
         Executes the task.
         """
-
         if settings.DEBUG and not ServerConfig.get_server_config_manager().bool_by_key(
             "orthos.debug.dhcp.write"
         ):

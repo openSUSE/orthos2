@@ -1,6 +1,5 @@
 """
-Module which contains functionality related to the custom Serializer that is responsible for the "RemotePowerType"
-model.
+Module which contains functionality related to the custom Serializer of the "RemotePowerType" model.
 """
 
 from typing import Dict
