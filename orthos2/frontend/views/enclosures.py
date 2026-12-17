@@ -171,7 +171,11 @@ def enclosure_detail(request: HttpRequest, id: int) -> HttpResponse:
         return render(
             request,
             "frontend/enclosures/detail/overview.html",
-            {"enclosure": enclosure, "title": f"Enclosure {enclosure.name}"},
+            {
+                "enclosure": enclosure,
+                "bmcs": enclosure.bmcs.order_by("-primary", "pk"),
+                "title": f"Enclosure {enclosure.name}",
+            },
         )
     except Enclosure.DoesNotExist:
         raise Http404("Enclosure does not exist")

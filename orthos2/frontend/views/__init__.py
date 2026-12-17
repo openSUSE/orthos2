@@ -56,6 +56,12 @@ from .domainarchitecture import (
     DomainArchitectureListView,
     NewDomainArchitecture,
 )
+from .enclosure_bmc import (
+    EnclosureBMCDelete,
+    EnclosureBMCDetailedEdit,
+    EnclosureBMCMakePrimary,
+    NewEnclosureBMC,
+)
 from .enclosures import (
     DeleteEnclosure,
     EnclosureDetailedEdit,
@@ -221,6 +227,10 @@ __all__ = [
     "NewNetworkInterface",
     "NetworkInterfaceDetailedEdit",
     "NewBMC",
+    "NewEnclosureBMC",
+    "EnclosureBMCDetailedEdit",
+    "EnclosureBMCDelete",
+    "EnclosureBMCMakePrimary",
     "BMCDetailedEdit",
     "DeleteBMC",
     "MakeBMCPrimary",

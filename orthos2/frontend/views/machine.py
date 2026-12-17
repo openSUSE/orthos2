@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Set, Union
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import QuerySet
 from django.forms import modelform_factory
 from django.http import (
     Http404,
@@ -18,11 +19,12 @@ from django.http import (
     HttpResponseRedirect,
 )
 from django.shortcuts import get_object_or_404, redirect, render  # type: ignore
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.views.generic import CreateView, DeleteView, UpdateView, View
 
 from orthos2.data.models import (
     BMC,
+    Enclosure,
     Machine,
     NetworkInterface,
     RemotePower,
@@ -110,7 +112,7 @@ def networkinterfaces(request: HttpRequest, id: int) -> HttpResponse:
             "frontend/machines/detail/networkinterfaces.html",
             {
                 "machine": machine,
-                "bmcs": machine.bmcs.order_by("-primary", "pk"),
+                "bmcs": machine.effective_bmcs(),
                 "title": "Network Interfaces",
             },
         )
@@ -730,30 +732,67 @@ BMCForm = modelform_factory(
 )
 
 
+def bmc_owner(bmc: BMC) -> Union[Machine, Enclosure]:
+    """
+    Return the machine or enclosure that owns the BMC.
+    """
+    if bmc.owner_is_enclosure:
+        return bmc.enclosure  # type: ignore[return-value]
+    return bmc.machine  # type: ignore[return-value]
+
+
+def bmc_owner_url(owner: Union[Machine, Enclosure]) -> str:
+    """
+    Return the page on which the BMCs of the owner are managed.
+    """
+    if isinstance(owner, Enclosure):
+        return reverse("frontend:enclosure_detail", kwargs={"id": owner.pk})
+    return reverse("frontend:networkinterfaces", kwargs={"id": owner.pk})
+
+
+def bmc_owner_label(owner: Union[Machine, Enclosure]) -> str:
+    """
+    Return the name of the owner as shown in titles.
+    """
+    if isinstance(owner, Enclosure):
+        return "enclosure {}".format(owner.name)
+    return owner.fqdn
+
+
 class NewBMC(SuperuserRequiredMixin, CreateView):
+    """
+    Create a BMC for a machine. Subclasses override ``get_owner`` to create it for another owner.
+    """
+
     model = BMC
     template_name = "frontend/machines/detail/new_bmc.html"
     form_class = BMCForm
 
+    def get_owner(self) -> Union[Machine, Enclosure]:
+        """
+        Return the owner of the new BMC.
+        """
+        return get_object_or_404(Machine, pk=self.kwargs["machine_id"])
+
     def dispatch(self, request: HttpRequest, *args: Any, **kwargs: Any) -> Any:
-        self.machine = get_object_or_404(Machine, pk=self.kwargs["machine_id"])
+        self.owner = self.get_owner()
         return super().dispatch(request, *args, **kwargs)
 
     def get_form_kwargs(self) -> Dict[str, Any]:
         kwargs = super().get_form_kwargs()
-        kwargs["instance"] = BMC(machine=self.machine)
+        if isinstance(self.owner, Enclosure):
+            kwargs["instance"] = BMC(enclosure=self.owner)
+        else:
+            kwargs["instance"] = BMC(machine=self.owner)
         return kwargs
 
     def get_success_url(self) -> str:
-        return reverse_lazy(
-            "frontend:networkinterfaces", kwargs={"id": self.machine.pk}
-        )
+        return bmc_owner_url(self.owner)
 
     def get_context_data(self, **kwargs: Any) -> Dict[str, Any]:
         context = super().get_context_data(**kwargs)
-        context["machine"] = self.machine
-        context["title"] = "New BMC for {}".format(self.machine.fqdn)
-        context["action"] = "new"
+        context["cancel_url"] = bmc_owner_url(self.owner)
+        context["title"] = "New BMC for {}".format(bmc_owner_label(self.owner))
         return context
 
 
@@ -763,28 +802,35 @@ class BMCDetailedEdit(SuperuserRequiredMixin, UpdateView):
     form_class = BMCForm
 
     def get_success_url(self) -> str:
-        return reverse_lazy(
-            "frontend:networkinterfaces", kwargs={"id": self.object.machine_id}
-        )
+        return bmc_owner_url(bmc_owner(self.object))
 
     def get_context_data(self, **kwargs: Any) -> Dict[str, Any]:
         context = super().get_context_data(**kwargs)
-        context["machine"] = self.object.machine
-        context["title"] = "Edit BMC for {}".format(self.object.machine.fqdn)
-        context["action"] = "edit"
+        owner = bmc_owner(self.object)
+        context["cancel_url"] = bmc_owner_url(owner)
+        context["title"] = "Edit BMC for {}".format(bmc_owner_label(owner))
         return context
 
 
 class MakeBMCPrimary(SuperuserRequiredMixin, View):
-    """Make a BMC the primary BMC of its machine (POST only)."""
+    """
+    Make a BMC the primary BMC of its owner (POST only).
+    """
 
     http_method_names = ["post"]
+    pk_url_kwarg = "pk"
 
-    def post(self, request: HttpRequest, pk: int) -> HttpResponseRedirect:
-        bmc = get_object_or_404(BMC, pk=pk)
+    def get_queryset(self) -> "QuerySet[BMC]":
+        """
+        Return the BMCs that can be made primary.
+        """
+        return BMC.objects.all()
+
+    def post(self, request: HttpRequest, **kwargs: Any) -> HttpResponseRedirect:
+        bmc = get_object_or_404(self.get_queryset(), pk=kwargs[self.pk_url_kwarg])
         bmc.make_primary()
         messages.success(request, "{} is now the primary BMC.".format(bmc.fqdn))
-        return redirect("frontend:networkinterfaces", id=bmc.machine_id)
+        return redirect(bmc_owner_url(bmc_owner(bmc)))
 
 
 class DeleteBMC(SuperuserRequiredMixin, DeleteView):  # type: ignore
@@ -792,12 +838,13 @@ class DeleteBMC(SuperuserRequiredMixin, DeleteView):  # type: ignore
     template_name = "frontend/machines/detail/bmc_confirm_deletion.html"
 
     def get_success_url(self) -> str:
-        return reverse_lazy(
-            "frontend:networkinterfaces", kwargs={"id": self.object.machine_id}
-        )
+        return bmc_owner_url(bmc_owner(self.object))
 
     def get_context_data(self, **kwargs: Any) -> Dict[str, Any]:
         context = super().get_context_data(**kwargs)
+        owner = bmc_owner(self.object)
+        context["cancel_url"] = bmc_owner_url(owner)
+        context["owner_label"] = bmc_owner_label(owner)
         context["title"] = "Delete BMC"
         return context
 

@@ -85,9 +85,18 @@
                   >https</a
                 >)</small
               >
+              {% if bmc.owner_is_enclosure %}
+                <a
+                  class="badge bg-secondary text-decoration-none"
+                  href="{% url 'frontend:enclosure_detail' bmc.enclosure_id %}"
+                  title="Managed on the page of the enclosure"
+                  >Enclosure</a
+                >
+              {% endif %}
             </td>
             {% if request.user.is_superuser %}
               <td>
+                {% if not bmc.owner_is_enclosure %}
                 <a
                   class="btn btn-warning btn-sm"
                   href="{% url 'frontend:edit_bmc' bmc.pk %}"
@@ -110,6 +119,7 @@
                   href="{% url 'frontend:delete_bmc' bmc.pk %}"
                   >Delete</a
                 >
+                {% endif %}
               </td>
             {% endif %}
           </tr>

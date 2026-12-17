@@ -42,6 +42,18 @@ Overview
 Here the name, Device Type, description and location can be seen. On the bottom of the tab the link for the HTTP API
 can be seen.
 
+BMCs
+----
+
+Below the overview the BMCs of the enclosure are listed, for example the service processors (FSPs) of an IBM Power
+frame. Administrators can add BMCs with the green plus button and edit, delete or promote them with the buttons of the
+list. The first BMC becomes the primary one, "Make primary" promotes another BMC and demotes the previous one.
+
+The machines of the enclosure use these BMCs if they have no BMC of their own and the system of the machine has
+"Allow BMC" set. On the "Network Interfaces" tab of such a machine the BMCs are marked as "Enclosure" and link back to
+this page; they can only be changed here. See :ref:`shared-bmcs` for what happens when several machines use the same
+BMC.
+
 Actions
 =======
 

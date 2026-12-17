@@ -147,6 +147,26 @@ urlpatterns = [
         name="new_bmc",
     ),
     path(
+        "enclosure/<int:id>/bmc/add",
+        views.NewEnclosureBMC.as_view(),
+        name="enclosure_bmc_add",
+    ),
+    path(
+        "enclosure/<int:id>/bmc/<int:bmc_id>/edit",
+        views.EnclosureBMCDetailedEdit.as_view(),
+        name="enclosure_bmc_edit",
+    ),
+    path(
+        "enclosure/<int:id>/bmc/<int:bmc_id>/delete",
+        views.EnclosureBMCDelete.as_view(),
+        name="enclosure_bmc_delete",
+    ),
+    path(
+        "enclosure/<int:id>/bmc/<int:bmc_id>/make-primary",
+        views.EnclosureBMCMakePrimary.as_view(),
+        name="enclosure_bmc_make_primary",
+    ),
+    path(
         "bmc/edit/<int:pk>/",
         views.BMCDetailedEdit.as_view(),
         name="edit_bmc",

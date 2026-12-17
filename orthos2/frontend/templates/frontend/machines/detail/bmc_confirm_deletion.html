@@ -13,11 +13,11 @@
       {% csrf_token %}
       <p>
         Are you sure you want to delete the BMC "{{ object.fqdn }}" from
-        {{ object.machine.fqdn }}?
+        {{ owner_label }}?
       </p>
       {{ form }}
       <a
-        href="{% url 'frontend:networkinterfaces' object.machine_id %}"
+        href="{{ cancel_url }}"
         class="btn btn-outline-secondary btn-sm"
       >
         Cancel

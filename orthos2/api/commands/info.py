@@ -158,6 +158,7 @@ Example:
                         "fqdn",
                         "mac",
                         "primary",
+                        "owner",
                         "fence_agent",
                         "username",
                         "password",
