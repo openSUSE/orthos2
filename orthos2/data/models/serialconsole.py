@@ -1,22 +1,39 @@
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
 from django.template import Context, Template
-from django.utils.safestring import SafeString
+from django.utils.safestring import SafeString, mark_safe
 
 from .serialconsoletype import SerialConsoleType
 from .serverconfig import ServerConfig
 
 if TYPE_CHECKING:
+    from orthos2.data.models.bmc import BMC
     from orthos2.types import (
         MandatoryMachineOneToOneField,
         MandatorySerialConsoleTypeForeignKey,
     )
 
 logger = logging.getLogger("models")
+
+
+def resolve_ipmi_credentials(bmc: Optional["BMC"]) -> Tuple[str, str]:
+    """
+    Return the IPMI username and password for the serial console of a BMC.
+
+    The credentials of the BMC are used as soon as it has a username or a password, so a BMC that only uses a password
+    (e.g. the IPMI of IBM Power ASMI) gets an empty username. The ``serialconsole.ipmi.username`` and
+    ``serialconsole.ipmi.password`` defaults are only used if the BMC has neither.
+    """
+    if bmc is not None and (bmc.username or bmc.password):
+        return bmc.username or "", bmc.password or ""
+    config = ServerConfig.get_server_config_manager()
+    username = config.by_key("serialconsole.ipmi.username", "") or ""
+    password = config.by_key("serialconsole.ipmi.password", "") or ""
+    return username, password
 
 
 class SerialConsole(models.Model):
@@ -219,27 +236,13 @@ A value of 1 might end up in console=ttyS1 kernel command line paramter.""",
         if template is None:
             raise ValueError("Template for serial console type not set!")
 
-        username = ServerConfig.get_server_config_manager().by_key(
-            "serialconsole.ipmi.username", ""
-        )
-        password = ServerConfig.get_server_config_manager().by_key(
-            "serialconsole.ipmi.password", ""
-        )
-
-        if username is None or password is None:
-            raise ValueError(
-                "Username or Password cannot be None to render serial command record!"
-            )
-
-        ipmi: Dict[str, str] = {"user": username, "password": password}
-
-        bmc = None
-        if self.machine.has_bmc():
-            bmc = self.machine.bmc
-            if bmc.username:
-                ipmi["user"] = bmc.username
-            if bmc.password:
-                ipmi["password"] = bmc.password
+        bmc = self.machine.bmc if self.machine.has_bmc() else None
+        username, password = resolve_ipmi_credentials(bmc)
+        # An empty username must stay an argument, otherwise ipmitool takes the next option as the username.
+        ipmi: Dict[str, str] = {
+            "user": username or mark_safe("''"),
+            "password": password,
+        }
 
         context = Context(
             {

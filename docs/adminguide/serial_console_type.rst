@@ -42,6 +42,11 @@ The objects are taken from the machine object or the respective entries at the m
 - IPMI User = ipmi.user
 - IPMI Password = ipmi.password
 
+``ipmi.user`` and ``ipmi.password`` are the username and password of the machine's BMC. If the BMC has neither, the
+server configuration keys ``serialconsole.ipmi.username`` and ``serialconsole.ipmi.password`` are used instead. A BMC
+that only has a password (e.g. the IPMI of IBM Power ASMI) gets an empty user, which is written as ``''`` so that
+``-U {{ ipmi.user }}`` still passes an empty argument. Don't put quotes around ``{{ ipmi.user }}`` in the command.
+
 Comment
 =======
 
