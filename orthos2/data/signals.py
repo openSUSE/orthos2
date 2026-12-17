@@ -177,7 +177,9 @@ def remote_power_device_pre_delete(
 def serialconsole_post_save(
     sender: Any, instance: SerialConsole, *args: Any, **kwargs: Any
 ) -> None:
-    """Regenerate cscreen server configs if a serial console info got changed"""
+    """
+    Regenerate cscreen server configs if a serial console info got changed.
+    """
     if not instance.machine.fqdn_domain.cscreen_server:
         return
     signal_serialconsole_regenerate.send(  # type: ignore
@@ -190,7 +192,9 @@ def serialconsole_post_save(
 def serialconsole_post_delete(
     sender: Any, instance: SerialConsole, *args: Any, **kwargs: Any
 ) -> None:
-    """Regenerate cscreen server configs if a serial console got deleted"""
+    """
+    Regenerate cscreen server configs if a serial console got deleted.
+    """
     if not instance.machine.fqdn_domain.cscreen_server:
         return
     signal_serialconsole_regenerate.send(  # type: ignore

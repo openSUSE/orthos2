@@ -132,7 +132,7 @@ def check_permission(
 
     def decorator(machine: "Machine", *args: P.args, **kwargs: P.kwargs) -> R:
         """
-        Check permission:
+        Check the permission of a user for an action on the machine.
 
         - no `user` keyword                                         -> allow
         - is superuser                                              -> allow
@@ -1344,7 +1344,7 @@ class Machine(models.Model):
 
     def is_virtual_machine(self) -> bool:
         """
-        Is this a virtualized system?
+        Check whether this is a virtualized system.
 
         "return: `True` if machine is a virtual machine (system)
         """
@@ -1352,7 +1352,7 @@ class Machine(models.Model):
 
     def is_vm_managed(self) -> bool:
         """
-        Is this a virtual machine and has a hypervisor and virt API assigned through which it is managed?
+        Check whether this is a virtual machine that is managed through a hypervisor and its virt API.
 
         :return: `True` if machine has a hypervisor and a virtualization API assgined.
         """

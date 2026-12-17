@@ -267,7 +267,7 @@ class RemotePower(models.Model):
 
     def _perform(self, action: str) -> str:
         """
-        Perform a power action on machine associated to the object
+        Perform a power action on machine associated to the object.
 
         :param action: The action to perform. Mustbe 'on', 'off', 'reboot' or 'status'
         :returns: A string as retrieved from the underlying power switch tool

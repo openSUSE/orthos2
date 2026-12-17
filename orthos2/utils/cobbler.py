@@ -128,8 +128,8 @@ def login_required(
     Decorator to ensure that the user is logged in. This only works for "CobblerServer".
     """
 
-    # noinspection PyProtectedMember
     def wrapper(self: "CobblerServer", *args: P.args, **kwargs: P.kwargs) -> R:
+        # noinspection PyProtectedMember
         # type checkers don't support block level disable comments
         if not (
             self._token  # type: ignore[reportPrivateUsage]

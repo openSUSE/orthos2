@@ -1,5 +1,5 @@
 """
-All views for "/user"
+All views for "/user".
 """
 
 import secrets
