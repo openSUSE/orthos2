@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Dict, Set, Union
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.forms import modelform_factory
 from django.http import (
     Http404,
     HttpRequest,
@@ -711,11 +712,20 @@ BMC_FIELDS = [
     "ip_address_v6",
 ]
 
+BMC_USERNAME_HELP_TEXT = "Optional. Leave empty for BMCs that only use a password."
+
+BMCForm = modelform_factory(
+    BMC,
+    fields=BMC_FIELDS,
+    labels={"username": "Username (optional)"},
+    help_texts={"username": BMC_USERNAME_HELP_TEXT},
+)
+
 
 class NewBMC(SuperuserRequiredMixin, CreateView):
     model = BMC
     template_name = "frontend/machines/detail/new_bmc.html"
-    fields = BMC_FIELDS
+    form_class = BMCForm
 
     def dispatch(self, request: HttpRequest, *args: Any, **kwargs: Any) -> Any:
         self.machine = get_object_or_404(Machine, pk=self.kwargs["machine_id"])
@@ -742,7 +752,7 @@ class NewBMC(SuperuserRequiredMixin, CreateView):
 class BMCDetailedEdit(SuperuserRequiredMixin, UpdateView):
     model = BMC
     template_name = "frontend/machines/detail/new_bmc.html"
-    fields = BMC_FIELDS
+    form_class = BMCForm
 
     def get_success_url(self) -> str:
         return reverse_lazy(

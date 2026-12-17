@@ -99,6 +99,40 @@ class NewBMCViewTest(BMCViewTestCase):
         assert response.status_code == 200
         assert not BMC.objects.filter(machine=self.machine).exists()
 
+    def test_superuser_post_password_without_username_creates_bmc(self) -> None:
+        # Arrange
+        self.client.force_login(User.objects.get(username="superuser"))
+        url = reverse("frontend:new_bmc", kwargs={"machine_id": self.machine.pk})
+
+        # Act
+        response = self.client.post(
+            url,
+            {
+                "fqdn": "new-bmc.orthos2.test",
+                "mac": "AA:BB:CC:DD:EE:01",
+                "username": "",
+                "password": "secret",
+                "fence_agent": self.fence_agent.pk,
+            },
+        )
+
+        # Assert
+        assert response.status_code == 302
+        bmc = BMC.objects.get(machine=self.machine)
+        assert bmc.username == ""
+        assert bmc.password == "secret"
+
+    def test_superuser_get_marks_username_optional(self) -> None:
+        # Arrange
+        self.client.force_login(User.objects.get(username="superuser"))
+        url = reverse("frontend:new_bmc", kwargs={"machine_id": self.machine.pk})
+
+        # Act
+        response = self.client.get(url)
+
+        # Assert
+        self.assertContains(response, "Leave empty for BMCs that only use a password")
+
 
 class BMCDetailedEditViewTest(BMCViewTestCase):
     def test_unauthenticated_get_redirects_to_login(self) -> None:

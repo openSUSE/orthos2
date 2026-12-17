@@ -6,7 +6,14 @@ from unittest import mock
 from django.test import TestCase
 
 import orthos2.utils.cobbler as cobbler
-from orthos2.data.models import Architecture, Domain, Machine, RemotePowerDevice
+from orthos2.data.models import (
+    Architecture,
+    Domain,
+    Machine,
+    RemotePowerDevice,
+    RemotePowerType,
+    ServerConfig,
+)
 
 logging.disable(logging.CRITICAL)
 
@@ -547,6 +554,37 @@ class CobblerMethodTests(TestCase):
                 attribute_path = call.args[1]
                 self.assertEqual(len(attribute_path), 2)
                 self.assertEqual(attribute_path[0], "power")
+
+    def test_cobbler_add_power_options_bmc_without_username(self) -> None:
+        # Arrange
+        domain = Domain.objects.get(name="orthos2.test")
+        domain.cobbler_server = Machine.objects.get(fqdn="cobbler.orthos2.test")
+        server = cobbler.CobblerServer(domain)
+        server._token = "token"  # skip the real login, the test is hermetic
+        testsys = Machine.objects.get(fqdn="testsys.orthos2.test")
+        bmc_agent = RemotePowerType.objects.get(name="ipmilanplus")
+        testsys.bmc.fence_agent = bmc_agent
+        testsys.bmc.username = ""
+        testsys.bmc.password = "secret"
+        testsys.remotepower.fence_agent = bmc_agent
+        ServerConfig.objects.update_or_create(
+            key="remotepower.default.username", defaults={"value": "default-user"}
+        )
+        object_id = "system::testsys.orthos2.test"
+
+        # Act
+        with mock.patch.object(
+            server._xmlrpc_server, "modify_system"  # type: ignore
+        ) as mock_system_modify:
+            server.add_power_options(testsys, object_id)
+
+        # Assert
+        mock_system_modify.assert_any_call(
+            object_id, ["power", "user"], "", server._token
+        )
+        mock_system_modify.assert_any_call(
+            object_id, ["power", "password"], "secret", server._token
+        )
 
     def test_cobbler_set_netboot_state(self) -> None:
         # Arrange

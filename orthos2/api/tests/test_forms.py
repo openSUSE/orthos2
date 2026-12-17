@@ -189,6 +189,47 @@ class BMCAPIFormTests(TestCase):
         # Assert
         self.assertTrue(form.is_valid())
 
+    def test_form_password_without_username(self) -> None:
+        """
+        A BMC may use a password without a username (e.g. IBM Power ASMI IPMI).
+        """
+        # Arrange
+        agent = RemotePowerType.objects.get(name="ipmilanplus")
+
+        # Act
+        form = BMCAPIForm(
+            {
+                "fqdn": "test.foo.de",
+                "mac": "AA:BB:CC:DD:EE",
+                "fence_agent": agent.id,
+                "password": "secret",
+            }
+        )
+
+        # Assert
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_form_username_without_password(self) -> None:
+        """
+        A BMC username is useless without a password.
+        """
+        # Arrange
+        agent = RemotePowerType.objects.get(name="ipmilanplus")
+
+        # Act
+        form = BMCAPIForm(
+            {
+                "fqdn": "test.foo.de",
+                "mac": "AA:BB:CC:DD:EE",
+                "fence_agent": agent.id,
+                "username": "admin",
+            }
+        )
+
+        # Assert
+        self.assertFalse(form.is_valid())
+        self.assertIn("Username also needs a password!", str(form.errors))
+
 
 class RemotePowerAPIFormTests(TestCase):
     fixtures = [

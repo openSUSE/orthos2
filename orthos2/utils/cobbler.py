@@ -595,6 +595,7 @@ class CobblerServer:
 
         if fence.identity_file == "":
             username, password = remotepower.get_credentials()
+            # Also write an empty user (password-only BMC) to clear a stale username in Cobbler.
             self._xmlrpc_server.modify_system(
                 object_id, ["power", "user"], username, self._token
             )
