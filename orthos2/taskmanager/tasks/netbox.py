@@ -433,7 +433,7 @@ class NetboxFetchJournal(Task):
         api: Netbox, remote: Dict[str, Any], cache: Dict[int, Optional[User]]
     ) -> Optional[User]:
         """
-        NetBox only returns the ID of the author, so resolve it to a NetBox username and then to the Orthos 2 user
+        The NetBox server only returns the ID of the author, so resolve it to a NetBox username and then to the Orthos 2 user
         of the same name. Authors without an Orthos 2 account are left empty.
         """
         created_by = remote.get("created_by")

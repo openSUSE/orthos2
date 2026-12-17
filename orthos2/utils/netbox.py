@@ -19,7 +19,7 @@ logger = logging.getLogger("utils")
 
 def unwrap_custom_field_choice(value: Optional[Any]) -> Optional[str]:
     """
-    NetBox 4.7+ returns custom select/choice fields as either `None` or a
+    Since 4.7 NetBox returns custom select/choice fields as either `None` or a
     `{"value": ..., "label": ...}` sub-object instead of a plain scalar.
     """
     if isinstance(value, dict):
@@ -147,7 +147,7 @@ class Netbox(REST):
     @staticmethod
     def journal_object_type(virtual: bool) -> str:
         """
-        NetBox content type a journal entry of a machine is attached to.
+        Content type in NetBox that a journal entry of a machine is attached to.
 
         :param virtual: Whether the machine is a virtual machine (NetBox VM) or a device.
         """
