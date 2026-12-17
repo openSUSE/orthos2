@@ -3,11 +3,13 @@ from unittest import mock
 from django.test import TestCase
 
 from orthos2.data.models import (
+    BMC,
     Domain,
     Machine,
     RemotePower,
     RemotePowerDevice,
     RemotePowerType,
+    ServerConfig,
 )
 
 
@@ -99,3 +101,124 @@ class RemotePowerPerformTests(TestCase):
         remote_power = RemotePower()
         with mock.patch.object(remote_power, "_perform", return_value=self.FAILED_LOG):
             self.assertEqual(remote_power.get_status(), RemotePower.Status.UNKNOWN)
+
+
+class RemotePowerGetCredentialsTests(TestCase):
+    """
+    Tests for resolving the fence agent login with get_credentials().
+
+    Some BMCs (e.g. the IPMI of IBM Power ASMI) only use a password, so a BMC with a password but no username must not
+    pick up the global default username.
+    """
+
+    fixtures = [
+        "orthos2/data/fixtures/systems.json",
+        "orthos2/data/fixtures/tests/test_machines.json",
+    ]
+
+    def setUp(self) -> None:
+        self.fence_agent = RemotePowerType.objects.create(
+            name="test-ipmi", device="bmc"
+        )
+        self.machine = Machine.objects.get(fqdn="test.testing.suse.de")
+        self.bmc = BMC(
+            machine=self.machine,
+            fqdn="test-bmc.testing.suse.de",
+            mac="AA:BB:CC:DD:EE:F1",
+            fence_agent=self.fence_agent,
+        )
+        self.remote_power = RemotePower(
+            machine=self.machine, fence_agent=self.fence_agent
+        )
+        self.machine.bmc = self.bmc
+
+    def _set_defaults(self, username: str, password: str) -> None:
+        ServerConfig.objects.update_or_create(
+            key="remotepower.default.username", defaults={"value": username}
+        )
+        ServerConfig.objects.update_or_create(
+            key="remotepower.default.password", defaults={"value": password}
+        )
+
+    def test_bmc_full_credentials(self) -> None:
+        # Arrange
+        self._set_defaults("default-user", "default-password")
+        self.bmc.username = "admin"
+        self.bmc.password = "secret"
+
+        # Act
+        result = self.remote_power.get_credentials()
+
+        # Assert
+        self.assertEqual(result, ("admin", "secret"))
+
+    def test_bmc_password_only_has_no_username(self) -> None:
+        # Arrange
+        self._set_defaults("default-user", "default-password")
+        self.bmc.username = ""
+        self.bmc.password = "secret"
+
+        # Act
+        result = self.remote_power.get_credentials()
+
+        # Assert
+        self.assertEqual(result, ("", "secret"))
+
+    def test_bmc_password_only_without_default_username(self) -> None:
+        # Arrange
+        self._set_defaults("", "")
+        self.bmc.username = ""
+        self.bmc.password = "secret"
+
+        # Act
+        result = self.remote_power.get_credentials()
+
+        # Assert
+        self.assertEqual(result, ("", "secret"))
+
+    def test_bmc_without_credentials_uses_defaults(self) -> None:
+        # Arrange
+        self._set_defaults("default-user", "default-password")
+        self.bmc.username = ""
+        self.bmc.password = ""
+
+        # Act
+        result = self.remote_power.get_credentials()
+
+        # Assert
+        self.assertEqual(result, ("default-user", "default-password"))
+
+    def test_bmc_without_credentials_and_defaults_raises(self) -> None:
+        # Arrange
+        self._set_defaults("", "")
+        self.bmc.username = ""
+        self.bmc.password = ""
+
+        # Act & Assert
+        with self.assertRaisesMessage(ValueError, "Username not available"):
+            self.remote_power.get_credentials()
+
+    def test_remote_power_device_without_username_uses_default(self) -> None:
+        # Arrange
+        self._set_defaults("default-user", "default-password")
+        rpower_agent = RemotePowerType.objects.create(
+            name="test-pdu", device="rpowerdevice"
+        )
+        device = RemotePowerDevice(
+            fqdn="pdu.example.our-org.tld",
+            mac="AA:BB:CC:DD:EE:F0",
+            fence_agent=rpower_agent,
+            username="",
+            password="secret",
+        )
+        remote_power = RemotePower(
+            machine=self.machine,
+            fence_agent=rpower_agent,
+            remote_power_device=device,
+        )
+
+        # Act
+        result = remote_power.get_credentials()
+
+        # Assert
+        self.assertEqual(result, ("default-user", "secret"))

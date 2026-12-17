@@ -1,5 +1,6 @@
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
+import re
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
@@ -11,12 +12,49 @@ from .serialconsoletype import SerialConsoleType
 from .serverconfig import ServerConfig
 
 if TYPE_CHECKING:
+    from orthos2.data.models.bmc import BMC
     from orthos2.types import (
         MandatoryMachineOneToOneField,
         MandatorySerialConsoleTypeForeignKey,
     )
 
 logger = logging.getLogger("models")
+
+
+_SCREENRC_SAFE = re.compile(r"[A-Za-z0-9@%+=:,./_-]+")
+
+
+def screenrc_quote(value: str) -> str:
+    """
+    Quote a value so that screen passes it as one literal argument from a screenrc command line.
+
+    Inside single quotes, screen takes every character literally, so the value is single-quoted. An embedded single
+    quote ends the quoting, is escaped with a backslash, and the quoting starts again. Values that consist only of
+    safe characters stay unquoted.
+
+    :raises ValueError: If the value contains a line break or a NUL byte, which a screenrc line can't hold.
+    """
+    if any(char in value for char in ("\n", "\r", "\x00")):
+        raise ValueError("Value for the screenrc contains a line break or a NUL byte")
+    if _SCREENRC_SAFE.fullmatch(value):
+        return value
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def resolve_ipmi_credentials(bmc: Optional["BMC"]) -> Tuple[str, str]:
+    """
+    Return the IPMI username and password for the serial console of a BMC.
+
+    The credentials of the BMC are used as soon as it has a username or a password, so a BMC that only uses a password
+    (e.g. the IPMI of IBM Power ASMI) gets an empty username. The ``serialconsole.ipmi.username`` and
+    ``serialconsole.ipmi.password`` defaults are only used if the BMC has neither.
+    """
+    if bmc is not None and (bmc.username or bmc.password):
+        return bmc.username or "", bmc.password or ""
+    config = ServerConfig.get_server_config_manager()
+    username = config.by_key("serialconsole.ipmi.username", "") or ""
+    password = config.by_key("serialconsole.ipmi.password", "") or ""
+    return username, password
 
 
 class SerialConsole(models.Model):
@@ -219,28 +257,15 @@ A value of 1 might end up in console=ttyS1 kernel command line paramter.""",
         if template is None:
             raise ValueError("Template for serial console type not set!")
 
-        username = ServerConfig.get_server_config_manager().by_key(
-            "serialconsole.ipmi.username", ""
-        )
-        password = ServerConfig.get_server_config_manager().by_key(
-            "serialconsole.ipmi.password", ""
-        )
+        bmc = self.machine.bmc if self.machine.has_bmc() else None
+        username, password = resolve_ipmi_credentials(bmc)
+        # An empty username becomes '' and stays an argument, otherwise ipmitool takes the next option as the username.
+        ipmi: Dict[str, str] = {
+            "user": screenrc_quote(username),
+            "password": screenrc_quote(password),
+        }
 
-        if username is None or password is None:
-            raise ValueError(
-                "Username or Password cannot be None to render serial command record!"
-            )
-
-        ipmi: Dict[str, str] = {"user": username, "password": password}
-
-        bmc = None
-        if self.machine.has_bmc():
-            bmc = self.machine.bmc
-            if bmc.username:
-                ipmi["user"] = bmc.username
-            if bmc.password:
-                ipmi["password"] = bmc.password
-
+        # The cscreenrc is no HTML file, so autoescaping would only corrupt the values.
         context = Context(
             {
                 "machine": self.machine,
@@ -252,11 +277,14 @@ A value of 1 might end up in console=ttyS1 kernel command line paramter.""",
                 "command": self.command,
                 "port": self.port,
                 "console_server": self.console_server,
-            }
+            },
+            autoescape=False,
         )
-        # Render the template twice, to support templates in the command string, which
-        # is a template argument itself
-        return Template(Template(prefix + template).render(context)).render(context)
+        # The command field may contain template variables itself. Render it on its own instead of rendering the whole
+        # result a second time, which would also interpret template syntax in values such as the BMC password.
+        if self.command:
+            context["command"] = Template(self.command).render(context)
+        return Template(prefix + template).render(context)
 
     def get_comment_record(self) -> SafeString:
         """Return cscreen comment for serial console."""

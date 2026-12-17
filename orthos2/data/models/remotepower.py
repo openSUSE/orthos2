@@ -284,10 +284,14 @@ class RemotePower(models.Model):
         """
         Return username and password for a login on the switching device.
 
-        Use Values from the approrpriate device object, If they don't exist
-        fall back to the server config. If that does not exist either, raise an
-        exception.
-        Returns a Tuple (username, password)
+        Use the values from the appropriate device object. If they don't exist, fall back to the server config. If
+        that does not exist either, raise an exception.
+
+        A BMC that has a password but no username (e.g. the IPMI of IBM Power ASMI) returns an empty username. The
+        default username from the server config is not used in that case.
+
+        :returns: A tuple (username, password). The username may be empty for password-only BMCs.
+        :raises ValueError: If no fence agent or credentials are available.
         """
         password = None
         username = None
@@ -297,6 +301,8 @@ class RemotePower(models.Model):
         if fence.device == "bmc":
             username = self.machine.bmc.username
             password = self.machine.bmc.password
+            if password and not username:
+                return "", password
         elif fence.device == "rpowerdevice":
             if self.remote_power_device is None:
                 raise ValueError("No remote power device set for this machine")

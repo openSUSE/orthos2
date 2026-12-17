@@ -523,7 +523,12 @@ class BMCAPIForm(forms.Form, BaseAPIForm):
             "ip_address_v6",
         )
 
-    username = forms.CharField(label="BMC Username", max_length=256, required=False)
+    username = forms.CharField(
+        label="BMC Username (optional)",
+        max_length=256,
+        required=False,
+        help_text="Leave empty for BMCs that only use a password.",
+    )
     password = forms.CharField(
         label="Password",
         max_length=256,

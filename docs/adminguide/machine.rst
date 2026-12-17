@@ -197,6 +197,44 @@ NetBox Last Fetched At
 
 The datestampt when the interface was last fetched from NetBox.
 
+BMC description
+###############
+
+FQDN (required)
+===============
+
+The fully qualified domain name of the Baseboard Management Controller (BMC).
+
+MAC Address (required)
+======================
+
+The physical address of the network interface of the BMC.
+
+Username (optional)
+===================
+
+The username to log in to the BMC. Leave it empty for BMCs that only use a password, for example the IPMI of the
+IBM Power ASMI. A username always needs a password.
+
+If both username and password are empty, the server configuration keys ``remotepower.default.username`` and
+``remotepower.default.password`` are used. If only the password is set, Orthos sends no username to Cobbler and does
+not use ``remotepower.default.username``.
+
+Password
+========
+
+The password to log in to the BMC.
+
+Fence Agent (required)
+======================
+
+The Remote Power Type (fence agent) used to control power through the BMC, see :doc:`remote_power_type`.
+
+IPv4 Address / IPv6 Address
+===========================
+
+The IP addresses of the BMC. They must be part of the network of the domain of the BMC.
+
 SERIAL CONSOLE description
 ##########################
 

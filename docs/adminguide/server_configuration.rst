@@ -216,14 +216,16 @@ Default: ``/usr/bin/ipmitool -I lanplus -H {{ machine.bmc.fqdn }} -U {{ ipmi.use
 ``serialconsole.ipmi.password``
 ===============================
 
-Password for serial over LAN(SOL) over the baseboard management controller.
+Password for serial over LAN(SOL) over the baseboard management controller. Only used if the BMC of the machine has
+neither a username nor a password.
 
 Default: xxxxxxx
 
 ``serialconsole.ipmi.username``
 ===============================
 
-User for serial over LAN(SOL) over the baseboard management controller.
+User for serial over LAN(SOL) over the baseboard management controller. Only used if the BMC of the machine has
+neither a username nor a password, so a BMC that only has a password logs in without a username.
 
 Default: oroot
 

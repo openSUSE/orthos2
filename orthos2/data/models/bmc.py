@@ -310,10 +310,9 @@ class BMC(models.Model):
 
     def clean(self) -> None:
         """Validate credentials, network membership and cross-model uniqueness."""
+        # The username is optional: some BMCs (e.g. the IPMI of IBM Power ASMI) only use a password.
         if self.username and not self.password:
             raise ValidationError("Username also needs a password!")
-        if self.password and not self.username:
-            raise ValidationError("Password also needs a username!")
 
         from orthos2.data.models.networkinterface import NetworkInterface
 
