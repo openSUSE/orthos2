@@ -3,7 +3,8 @@ import logging
 import re
 import shlex
 
-from orthos2.data.models import Machine, ServerConfig
+from orthos2.data.models import Machine
+from orthos2.data.models.serialconsole import resolve_ipmi_credentials
 from orthos2.taskmanager.models import Task
 from orthos2.utils.ssh import SSH
 
@@ -49,31 +50,12 @@ class DeactivateSerialOverLan(Task):
             return
 
         host = (machine.bmc.fqdn or "").strip()
-        username = (
-            machine.bmc.username
-            or ServerConfig.get_server_config_manager().by_key(
-                "serialconsole.ipmi.username", ""
-            )
-            or ""
-        ).strip()
-        password = (
-            machine.bmc.password
-            or ServerConfig.get_server_config_manager().by_key(
-                "serialconsole.ipmi.password", ""
-            )
-            or ""
-        )
+        username, password = resolve_ipmi_credentials(machine.bmc)
+        username = username.strip()
 
         if not host:
             logger.error(
                 "SOL deactivate skipped because BMC host is empty: %s", machine.fqdn
-            )
-            return
-
-        if not username:
-            logger.error(
-                "SOL deactivate skipped because IPMI username is empty: %s",
-                machine.fqdn,
             )
             return
 
@@ -97,7 +79,7 @@ class DeactivateSerialOverLan(Task):
             )
             return
 
-        if re.fullmatch(r"[A-Za-z0-9_.@-]+", username) is None:
+        if username and re.fullmatch(r"[A-Za-z0-9_.@-]+", username) is None:
             logger.error(
                 "SOL deactivate skipped because IPMI username is invalid: %s",
                 machine.fqdn,
@@ -121,17 +103,11 @@ class DeactivateSerialOverLan(Task):
             elif "-6" in stype_command_parts:
                 command_parts.append("-6")
 
-        command_parts.extend(
-            [
-                "-H",
-                shlex.quote(host),
-                "-U",
-                shlex.quote(username),
-                "-E",
-                "sol",
-                "deactivate",
-            ]
-        )
+        command_parts.extend(["-H", shlex.quote(host)])
+        # A BMC that only uses a password (e.g. the IPMI of IBM Power ASMI) logs in without a username.
+        if username:
+            command_parts.extend(["-U", shlex.quote(username)])
+        command_parts.extend(["-E", "sol", "deactivate"])
         command = " ".join(command_parts)
 
         conn = None
