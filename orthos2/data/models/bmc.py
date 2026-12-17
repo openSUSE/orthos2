@@ -18,7 +18,6 @@ from orthos2.utils.netbox import Netbox
 if TYPE_CHECKING:
     from django.db.models.fields.related_descriptors import RelatedManager
 
-    from orthos2.data.models.machine import Machine
     from orthos2.types import (
         MandatoryRemotePowerTypeForeignKey,
         OptionalDateTimeField,
@@ -256,11 +255,47 @@ class BMC(models.Model):
             return BMC.objects.filter(enclosure_id=self.enclosure_id)
         return BMC.objects.filter(machine_id=self.machine_id)  # type: ignore[misc]
 
-    def _owner_machine(self) -> "Machine":
-        """Return the owning machine of a machine BMC, as NetBox lookups only support machine BMCs yet."""
-        if self.machine is None:
-            raise ValueError(f"BMC {self.fqdn} is not owned by a machine.")
-        return self.machine
+    def netbox_owner_id(self) -> int:
+        """
+        Return the NetBox ID of the device of the owner, 0 if the owner is not linked to NetBox.
+        """
+        if self.enclosure is not None:
+            return self.enclosure.netbox_id
+        if self.machine is not None:
+            return self.machine.netbox_id
+        return 0
+
+    def _owner_is_virtual(self) -> bool:
+        """
+        Return whether the NetBox device of the owner is a virtual machine.
+        """
+        if self.enclosure is not None:
+            return self.enclosure.is_virtual
+        if self.machine is not None:
+            return self.machine.system.virtual
+        return False
+
+    def netbox_owner_record(self) -> Optional[Dict[str, Any]]:
+        """
+        Fetch the NetBox record of the device of the owner (the machine or the enclosure).
+
+        :returns: None in case the record cannot be retrieved.
+        """
+        owner = self.enclosure if self.enclosure is not None else self.machine
+        if owner is None:
+            return None
+        return owner.fetch_netbox_record()
+
+    def netbox_owner_interfaces(self) -> List[Dict[str, Any]]:
+        """
+        Fetch the interfaces of the NetBox device of the owner that can be BMCs.
+
+        These are the management interfaces of a device, or all interfaces of a virtual machine.
+        """
+        netbox_api = Netbox.get_instance()
+        if self._owner_is_virtual():
+            return netbox_api.check_vm_interface_by_id(self.netbox_owner_id())
+        return netbox_api.check_interface_mgmt_by_id(self.netbox_owner_id())
 
     def natural_key(self) -> str:
         return self.fqdn
@@ -270,25 +305,16 @@ class BMC(models.Model):
 
     def fetch_netbox_record(self) -> Dict[str, Any]:
         """
-        Fetch the NetBox record of this NetworkInterface objects.
+        Fetch the NetBox management interface of this BMC from the NetBox device of its owner.
 
         This will attempt to search either the Virtual Machine
-        or DCIM endpoint, depending on the System type of the machine.
+        or DCIM endpoint, depending on the System type of the owning machine.
 
         :returns: An empty dict in case no network interface could be found in NetBox that matches the MAC of this
                   interface.
         """
-        netbox_api = Netbox.get_instance()
-        if self._owner_machine().system.virtual:
-            netbox_interfaces = netbox_api.check_vm_interface_by_id(
-                self._owner_machine().netbox_id
-            )
-        else:
-            netbox_interfaces = netbox_api.check_interface_mgmt_by_id(
-                self._owner_machine().netbox_id
-            )
         netbox_interface = {}
-        for interface in netbox_interfaces:
+        for interface in self.netbox_owner_interfaces():
             if interface.get("primary_mac_address") is None:
                 continue
             if interface.get("primary_mac_address", {}).get("display", "") == self.mac:
@@ -301,7 +327,7 @@ class BMC(models.Model):
         Fetch the IPs that are assigned to a given network interface in NetBox.
         """
         netbox_api = Netbox.get_instance()
-        if self._owner_machine().system.virtual:
+        if self._owner_is_virtual():
             return netbox_api.check_ip_by_vm_interface(interface_id)
         else:
             return netbox_api.check_ip_by_interface(interface_id)
@@ -310,7 +336,7 @@ class BMC(models.Model):
         """
         Compare the current data in the database of Orthos 2 with the data from NetBox.
         """
-        if self._owner_machine().netbox_id == 0:
+        if self.netbox_owner_id() == 0:
             logger.debug("Skipping comparision because NetBox ID is 0.")
             return
 
@@ -323,7 +349,7 @@ class BMC(models.Model):
         )
         run_obj.save()
 
-        netbox_machine = self._owner_machine().fetch_netbox_record()
+        netbox_machine = self.netbox_owner_record()
         if netbox_machine is None:
             return
         netbox_interface = self.fetch_netbox_record()
@@ -352,8 +378,8 @@ class BMC(models.Model):
 
         # OOB IP
         machine_primary_oob = netbox_machine.get("oob_ip", "<not set>")
-        # Virtual machines don't have out-of-band IPs
-        if not self._owner_machine().system.virtual:
+        # Virtual machines don't have out-of-band IPs and the out-of-band IP of NetBox is a property of a machine
+        if not self._owner_is_virtual() and self.machine is not None:
             NetboxOrthosComparisionResult(
                 run_id=run_obj,
                 property_name="NetBox Out-Of-Band IP set?",
@@ -390,7 +416,7 @@ class BMC(models.Model):
         """
         Fetch information from Netbox.
         """
-        if self._owner_machine().netbox_id == 0:
+        if self.netbox_owner_id() == 0:
             logger.debug("Skipping fetching from NetBox because NetBox ID is 0.")
             return
 

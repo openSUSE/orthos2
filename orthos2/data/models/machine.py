@@ -40,7 +40,6 @@ from orthos2.data.models.netboxorthoscomparision import (
     NetboxOrthosComparisionRun,
 )
 from orthos2.data.models.networkinterface import NetworkInterface, validate_mac_address
-from orthos2.data.models.remotepowertype import RemotePowerType
 from orthos2.data.models.system import System
 from orthos2.data.virtualization import VirtualizationAPI
 from orthos2.data.virtualization.factory import virtualization_api_factory
@@ -53,6 +52,7 @@ from orthos2.utils.misc import (
     is_dns_resolvable,
 )
 from orthos2.utils.netbox import Netbox, unwrap_custom_field_choice
+from orthos2.utils.netbox_bmc import import_netbox_bmcs
 
 if TYPE_CHECKING:
     from django.db.models.fields.related_descriptors import RelatedManager
@@ -991,84 +991,7 @@ class Machine(models.Model):
                     self.system.name,
                 )
                 mgmt_interfaces = []
-            for mgmt_interface in mgmt_interfaces:
-                primary_mac = mgmt_interface.get("primary_mac_address")
-                # Don't attempt to do things without a MAC address
-                if primary_mac is None:
-                    continue
-                ipv4_addresses = netbox_api.check_ip_by_interface_family(
-                    mgmt_interface.get("id"), 4  # type: ignore
-                )
-                ipv6_addresses = netbox_api.check_ip_by_interface_family(
-                    mgmt_interface.get("id"), 6  # type: ignore
-                )
-                ipv4_address_count = len(ipv4_addresses)
-                ipv6_address_count = len(ipv6_addresses)
-                if ipv4_address_count > 1 or ipv6_address_count > 1:
-                    logger.warning(
-                        "Skipped updating BMC interface because it had more then one IPv4 or IPv6 address!"
-                    )
-                    continue
-                if (
-                    ipv4_address_count == 1
-                    and ipv6_address_count == 1
-                    and ipv4_addresses[0].get("dns_name")
-                    != ipv6_addresses[0].get("dns_name")
-                ):
-                    logger.warning(
-                        "Skipped updating BMC interface because IPv4 and IPv6 DNS name are different!"
-                    )
-                    continue
-                fence_name = mgmt_interface.get("custom_fields", {}).get(
-                    "fence_agent", ""
-                )
-                if fence_name is None or fence_name == "":
-                    logger.warning(
-                        "Skipped because BMC interface has no fence name set!"
-                    )
-                    continue
-                # A machine can have several BMCs, so they are matched by their MAC address.
-                existing_bmc = BMC.objects.filter(
-                    mac__iexact=primary_mac.get("mac_address")
-                ).first()
-                if existing_bmc is None:
-                    bmc = BMC()
-                    bmc.machine_id = self.id
-                elif existing_bmc.machine_id != self.id:
-                    logger.warning(
-                        'BMC interface with MAC "%s" wasn\'t assigned to current machine %s but to machine %s!',
-                        primary_mac.get("mac_address"),
-                        self.id,
-                        existing_bmc.machine_id,
-                    )
-                    continue
-                else:
-                    bmc = existing_bmc
-                # If both families are available then they must be equal, if one is present, take either one.
-                if ipv4_address_count == 1:
-                    bmc.fqdn = ipv4_addresses[0].get("dns_name")  # type: ignore
-                else:
-                    bmc.fqdn = ipv6_addresses[0].get("dns_name")  # type: ignore
-                try:
-                    bmc.fence_agent = RemotePowerType.objects.get(name=fence_name)
-                except RemotePowerType.DoesNotExist:
-                    logger.warning(
-                        'Skipped because fence agent "%s" is unknown to Orthos!',
-                        fence_name,
-                    )
-                    continue
-                bmc.mac = primary_mac.get("mac_address")
-                if ipv4_address_count > 0:
-                    bmc.ip_address_v4 = ip_strip_subnet_size(
-                        ipv4_addresses[0].get("address", "")  # type: ignore
-                    )
-                if ipv6_address_count > 0:
-                    bmc.ip_address_v6 = ip_strip_subnet_size(
-                        ipv6_addresses[0].get("address", "")  # type: ignore
-                    )
-                # Username & Password will be pulled from Hashicorp Vault in the future but for
-                # now they have to be manually given.
-                bmc.save()
+            import_netbox_bmcs(mgmt_interfaces, machine=self)
         self.save()
 
     def bmc_allowed(self) -> bool:

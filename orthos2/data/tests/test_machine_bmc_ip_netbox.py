@@ -186,3 +186,31 @@ class FetchNetboxMultipleBmcTest(TestCase):
         assert other_bmc.machine.fqdn == "testsys.orthos2.test"
         assert other_bmc.fqdn == "testsys-sp.orthos2.test"
         assert self.machine.bmcs.count() == 1
+
+    def test_machine_import_creates_machine_bmc(self) -> None:
+        self.machine.bmcs.all().delete()
+
+        self._run_fetch([self._mgmt_interface(15, "AA:BB:CC:DD:EE:05")])
+
+        bmc = BMC.objects.get(mac="AA:BB:CC:DD:EE:05")
+        assert bmc.machine_id == self.machine.pk
+        assert bmc.enclosure_id is None
+        assert bmc.primary
+
+    def test_machine_import_skips_enclosure_bmc_with_same_mac(self) -> None:
+        enclosure_bmc = BMC.objects.create(
+            enclosure=self.machine.enclosure,
+            fqdn="fsp.orthos2.test",
+            mac="AA:BB:CC:DD:EE:06",
+            fence_agent=self.existing_bmc.fence_agent,
+        )
+
+        with patch("orthos2.utils.netbox_bmc.logger") as mock_logger:
+            self._run_fetch([self._mgmt_interface(16, "AA:BB:CC:DD:EE:06")])
+
+        enclosure_bmc.refresh_from_db()
+        assert enclosure_bmc.machine_id is None
+        assert enclosure_bmc.enclosure_id == self.machine.enclosure.pk
+        assert enclosure_bmc.fqdn == "fsp.orthos2.test"
+        mock_logger.warning.assert_called_once()
+        assert "is not imported for" in mock_logger.warning.call_args.args[0]

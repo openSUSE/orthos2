@@ -44,6 +44,7 @@ class FetchNetboxDeviceTypeTest(TestCase):
             patch.object(
                 self.enclosure, "fetch_netbox_record", return_value=netbox_record
             ),
+            patch.object(self.enclosure, "import_netbox_bmcs"),
             patch(
                 "orthos2.data.models.enclosure.DeviceType.get_or_create_from_netbox"
             ) as mocked_resolver,
