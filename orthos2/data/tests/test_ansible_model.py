@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from orthos2.data.models import AnsibleScanResult, Domain, Machine, ServerConfig
 from orthos2.data.models.system import System
+from orthos2.utils.tests.xen_samples import XL_INFO_DOM0_SAMPLE
 
 
 class AnsibleScanResultModelTest(TestCase):
@@ -128,9 +129,37 @@ class AnsibleScanResultModelTest(TestCase):
         assert machine.cpu_physical == 2
         assert machine.cpu_cores == 8  # 2 * 4
         assert machine.cpu_threads == 16  # 8 * 2
-        assert machine.cpu_speed == Decimal("2.4")
+        assert machine.cpu_speed == Decimal("2400")
         assert machine.cpu_flags == "fpu vme de pse tsc msr"
         assert machine.cpu_id == "GenuineIntel"
+
+    def test_cpu_speed_stored_in_mhz(self) -> None:
+        """Should convert the GHz value of the cpuinfo fact to MHz."""
+        # Arrange
+        machine = Machine.objects.first()
+        assert machine is not None
+        cases = [
+            ({"cpuspeed": 2.4}, Decimal("2400")),
+            ({"cpuspeed": 3.1}, Decimal("3100")),
+            ({"cpuspeed": 0.0}, Decimal("0")),
+            ({}, Decimal("0")),
+            ({"cpuspeed": 2.395}, Decimal("2395")),
+        ]
+
+        for cpuinfo, expected in cases:
+            with self.subTest(cpuinfo=cpuinfo):
+                facts = self._get_minimal_facts()
+                facts["ansible_local"]["cpuinfo"] = cpuinfo
+                result = AnsibleScanResult.objects.create(
+                    machine=machine, facts_raw=facts, ansible_version="2.9.27"
+                )
+
+                # Act
+                result.apply_to_machine()
+
+                # Assert
+                machine.refresh_from_db()
+                assert machine.cpu_speed == expected
 
     def test_apply_to_machine_cpu_model_vendor_filtering(self) -> None:
         """Should skip vendor names when extracting CPU model."""
@@ -671,3 +700,236 @@ class AnsibleScanResultModelTest(TestCase):
 
         machine.refresh_from_db()
         assert machine.system.name == original_system_name  # unchanged
+
+    def _get_dom0_facts(self, role: str = "dom0", info_raw: str = "") -> Dict[str, Any]:
+        """Facts of a dom0 that only sees its own share of the hardware."""
+        facts = self._get_minimal_facts()
+        facts.update(
+            {
+                "ansible_processor_count": 2,
+                "ansible_processor_cores": 4,
+                "ansible_processor_threads_per_core": 1,
+                "ansible_processor": [
+                    "0",
+                    "GenuineIntel",
+                    "Intel(R) Xeon(R) Gold 6248R CPU @ 3.00GHz",
+                    "1",
+                    "GenuineIntel",
+                    "Intel(R) Xeon(R) Gold 6248R CPU @ 3.00GHz",
+                    "2",
+                    "GenuineIntel",
+                    "Intel(R) Xeon(R) Gold 6248R CPU @ 3.00GHz",
+                    "3",
+                    "GenuineIntel",
+                    "Intel(R) Xeon(R) Gold 6248R CPU @ 3.00GHz",
+                ],
+                "ansible_memtotal_mb": 8000,
+            }
+        )
+        facts["ansible_local"]["cpuinfo"] = {
+            "cpuspeed": 3.0,
+            "flags": "fpu vme",
+            "cpuid": "GenuineIntel",
+        }
+        facts["ansible_local"]["xen"] = {
+            "role": role,
+            "toolstack": "xl",
+            "info_raw": info_raw,
+        }
+        return facts
+
+    def _apply(self, facts: Dict[str, Any]) -> Machine:
+        machine = Machine.objects.first()
+        assert machine is not None
+        result = AnsibleScanResult.objects.create(
+            machine=machine, facts_raw=facts, ansible_version="2.9.27"
+        )
+        result.apply_to_machine()
+        machine.refresh_from_db()
+        return machine
+
+    def test_dom0_override(self) -> None:
+        """Should report the hardware from xl info for a dom0."""
+        # Arrange
+        facts = self._get_dom0_facts(info_raw=XL_INFO_DOM0_SAMPLE)
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.ram_amount == 16292
+        assert machine.cpu_threads == 8
+        assert machine.cpu_cores == 4
+        assert machine.cpu_physical == 1
+        assert machine.cpu_speed == Decimal("3392")
+        assert machine.cpu_model == "Intel(R) Xeon(R) Gold 6248R CPU @ 3.00GHz"
+        assert machine.cpu_flags == "fpu vme"
+        assert machine.cpu_id == "GenuineIntel"
+
+    def test_dom0_override_cpu_speed_not_multiplied(self) -> None:
+        """Should take cpu_mhz as MHz and not scale it like the GHz fact."""
+        # Arrange
+        facts = self._get_dom0_facts(info_raw="nr_cpus : 4\ncpu_mhz : 1800.4\n")
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.cpu_speed == Decimal("1800")
+        assert machine.cpu_threads == 4
+        assert machine.cpu_cores == 4
+        # No topology in the output, generic value stays
+        assert machine.cpu_physical == 2
+        assert machine.ram_amount == 8000
+
+    def test_guest_no_override(self) -> None:
+        """Should keep the generic values for a Xen guest."""
+        # Arrange
+        facts = self._get_dom0_facts(role="guest", info_raw=XL_INFO_DOM0_SAMPLE)
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.ram_amount == 8000
+        assert machine.cpu_threads == 4
+        assert machine.cpu_speed == Decimal("3000")
+
+    def test_empty_fact_no_change(self) -> None:
+        """Should keep the generic values when a dom0 delivers no xl info."""
+        # Arrange
+        facts = self._get_dom0_facts(info_raw="")
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.ram_amount == 8000
+        assert machine.cpu_threads == 4
+        assert machine.cpu_speed == Decimal("3000")
+
+    def test_missing_xen_fact_no_change(self) -> None:
+        """Should keep the generic values without a xen fact."""
+        # Arrange
+        facts = self._get_dom0_facts(info_raw=XL_INFO_DOM0_SAMPLE)
+        del facts["ansible_local"]["xen"]
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.ram_amount == 8000
+        assert machine.cpu_threads == 4
+        assert machine.cpu_speed == Decimal("3000")
+
+    def test_virtualization_role_default_none(self) -> None:
+        """Should default to none and stay none without virtualization facts."""
+        # Arrange
+        machine = Machine.objects.first()
+        assert machine is not None
+
+        # Act
+        machine.refresh_from_db()
+        applied = self._apply(self._get_minimal_facts())
+
+        # Assert
+        assert machine.virtualization_role == "none"
+        assert applied.virtualization_role == "none"
+
+    def test_role_xen_dom0_from_xen_fact(self) -> None:
+        """Should set xen_dom0 when the xen fact reports a dom0."""
+        # Arrange
+        facts = self._get_dom0_facts(info_raw=XL_INFO_DOM0_SAMPLE)
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.virtualization_role == "xen_dom0"
+
+    def test_role_xen_guest_from_ansible_facts(self) -> None:
+        """Should set xen_guest from the xen fact or from Ansible's role and type."""
+        # Arrange
+        from_fact = self._get_dom0_facts(role="guest")
+        from_ansible = self._get_minimal_facts()
+        from_ansible["ansible_virtualization_role"] = "guest"
+        from_ansible["ansible_virtualization_type"] = "xen"
+
+        # Act
+        role_from_fact = self._apply(from_fact).virtualization_role
+        role_from_ansible = self._apply(from_ansible).virtualization_role
+
+        # Assert
+        assert role_from_fact == "xen_guest"
+        assert role_from_ansible == "xen_guest"
+
+    def test_role_kvm_host_and_guest(self) -> None:
+        """Should map Ansible's kvm host and guest to the matching roles."""
+        # Arrange
+        host = self._get_minimal_facts()
+        host["ansible_virtualization_role"] = "host"
+        host["ansible_virtualization_type"] = "kvm"
+        guest = self._get_minimal_facts()
+        guest["ansible_virtualization_role"] = "guest"
+        guest["ansible_virtualization_type"] = "kvm"
+
+        # Act
+        role_host = self._apply(host).virtualization_role
+        role_guest = self._apply(guest).virtualization_role
+
+        # Assert
+        assert role_host == "kvm_host"
+        assert role_guest == "kvm_guest"
+
+    def test_role_reset_when_no_longer_dom0(self) -> None:
+        """Should go back to none when a former dom0 is no longer one."""
+        # Arrange
+        assert self._apply(self._get_dom0_facts()).virtualization_role == "xen_dom0"
+        facts = self._get_dom0_facts(role="none")
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.virtualization_role == "none"
+
+    def test_role_ignores_malformed_xen_fact(self) -> None:
+        """Should derive the role from the Ansible facts if the xen fact is no dict."""
+        # Arrange
+        for broken in ("error loading fact", None):
+            facts = self._get_minimal_facts()
+            facts["ansible_local"]["xen"] = broken
+            facts["ansible_virtualization_role"] = "guest"
+            facts["ansible_virtualization_type"] = "xen"
+
+            # Act
+            machine = self._apply(facts)
+
+            # Assert
+            assert machine.virtualization_role == "xen_guest"
+
+    def test_role_handles_missing_virtualization_type(self) -> None:
+        """Should not crash if Ansible reports no virtualization type."""
+        # Arrange
+        facts = self._get_minimal_facts()
+        facts["ansible_virtualization_role"] = None
+        facts["ansible_virtualization_type"] = None
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.virtualization_role == "none"
+
+    def test_role_virtualization_type_is_case_insensitive(self) -> None:
+        """Should accept the type in upper case."""
+        # Arrange
+        facts = self._get_minimal_facts()
+        facts["ansible_virtualization_role"] = "guest"
+        facts["ansible_virtualization_type"] = "XEN"
+
+        # Act
+        machine = self._apply(facts)
+
+        # Assert
+        assert machine.virtualization_role == "xen_guest"

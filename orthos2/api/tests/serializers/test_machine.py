@@ -41,3 +41,18 @@ class MachineSerializerTest(TestCase):
 
         # Assert
         self.assertNotEqual(result, {})
+
+    def test_serializer_exposes_virtualization_role(self) -> None:
+        """
+        Verify that the virtualization role is part of the serialized machine.
+        """
+        # Arrange
+        machine = Machine.objects.get(pk=1)
+        machine.virtualization_role = "xen_dom0"
+        serializer = MachineSerializer(machine)
+
+        # Act
+        result = serializer.data_info
+
+        # Assert
+        self.assertEqual(result["virtualization_role"]["value"], "xen_dom0")

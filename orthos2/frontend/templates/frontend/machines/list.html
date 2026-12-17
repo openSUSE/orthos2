@@ -43,6 +43,10 @@
             <span class="ms-2"/>
             <span class="hint"><i class="fa-solid fa-cloud" title="Virtual Machine"></i></span>
           {% endif %}
+          {% if machine.virtualization_role == "xen_dom0" or machine.virtualization_role == "kvm_host" %}
+            <span class="ms-2"/>
+            <span class="hint"><i class="fa-solid fa-server" title="{{ machine.get_virtualization_role_display }}"></i></span>
+          {% endif %}
           {% if machine.is_bmc %}
             <span class="ms-2"/>
             <span class="hint"><i class="fa-solid fa-heart-pulse" title="BMC"></i></span>

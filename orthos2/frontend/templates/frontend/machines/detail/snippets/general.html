@@ -14,6 +14,10 @@
     <span class="ms-2" />
     <i class="fa-solid fa-plug" title="Machine has remote power ({{ machine.remotepower.name }})"></i>
     {% endif %}
+    {% if machine.virtualization_role != "none" %}
+    <span class="ms-2" />
+    <span class="badge text-bg-info virtualization-role">{{ machine.get_virtualization_role_display }}</span>
+    {% endif %}
   </h5>
 </div>
 

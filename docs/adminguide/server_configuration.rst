@@ -269,14 +269,43 @@ File path(s) to private SSH keys. Multiple paths can be separated by a comma.
 In production mode (running e.g on Apache webserver), absolute paths should be used.
 Each SSH connection tries all keys until one of them matches.
 
-This setting is only used for the connections that Orthos opens itself with the Paramiko library (installations, MOTD,
-virtualization host setup, shutdown and reboot, serial console servers). The SSH login test, the network status check
-and the Ansible scan call the ``ssh`` command of the Orthos service user and use its default key and ``~/.ssh/config``
-instead. See :ref:`machine-checks-ssh`.
+Used by the connections that Orthos opens itself with the Paramiko library, by the ``ssh`` and ``scp`` commands and by
+the Ansible scan (passed as ``-i <key>`` for every path that is an existing file). The ``ssh``, ``scp`` and Ansible
+connections ignore this setting if ``ssh.use.systemuser`` is ``true``. Always use absolute paths: relative paths are
+resolved against the working directory of the respective process (the task manager runs from ``/``, Ansible from
+``/usr/lib/orthos2/ansible``). Configured files that do not exist are skipped by the ``ssh`` and ``scp`` commands and
+Ansible and logged at debug level. If the machines do not accept the listed keys, see the upgrade note in
+:ref:`machine-checks-ssh`.
 
 Default: ``./keys/orthos2-master-test``
 
 Example: ``/root/.ssh/id_rsa_cobbler_server, /root/.ssh/id_rsa_sconsole``
+
+``ssh.remote.become``
+=====================
+
+Whether Ansible escalates privileges after logging in as ``ssh.remote.user``. Only the Ansible scan uses it. The
+Paramiko connections and the ``ssh`` and ``scp`` commands never escalate privileges.
+
+Default: ``bool:false``
+
+``ssh.remote.become.method``
+============================
+
+The privilege escalation method Ansible uses if ``ssh.remote.become`` is ``bool:true``. Must consist of lowercase
+letters, digits and underscores and start with a letter, otherwise a warning is logged and the default is used.
+
+Default: ``sudo``
+
+``ssh.remote.user``
+===================
+
+The user Orthos logs in as on the machines, for the Paramiko connections, the ``ssh`` and ``scp`` commands and Ansible.
+Serial console servers always use their own user ``_cscreen``. The name must match
+``^[A-Za-z_][A-Za-z0-9_.-]*\$?$``. An empty or missing value silently uses the default; an invalid value logs a warning
+and the default is used.
+
+Default: ``root``
 
 ``ssh.scripts.local.directory``
 ===============================
@@ -302,10 +331,11 @@ Default: ``10``
 ``ssh.use.systemuser``
 =======================
 
-Whether the SSH connections that Orthos opens with the Paramiko library use the local system user's own SSH
-configuration (``~/.ssh/config``, including its ``IdentityFile`` entries) instead of the key files configured in
-``ssh.keys.paths``. The ``ssh`` command and Ansible always use the system user's configuration, see
-:ref:`machine-checks-ssh`.
+Whether the SSH connections that Orthos opens with the Paramiko library, the ``ssh`` and ``scp`` commands and Ansible
+use the local system user's own SSH configuration (``~/.ssh/config``, including its ``IdentityFile`` entries) instead of
+the key files configured in ``ssh.keys.paths``. If set to ``true``, Paramiko takes the user name from a ``User`` line in
+``~/.ssh/config`` if there is one, which overrides ``ssh.remote.user`` and ``_cscreen``. The ``ssh`` and ``scp``
+commands and Ansible always use ``ssh.remote.user``. See :ref:`machine-checks-ssh`.
 
 Default: ``false``
 

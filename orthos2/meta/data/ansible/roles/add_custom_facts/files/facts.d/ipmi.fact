@@ -15,15 +15,16 @@ else:
     try:
         result = subprocess.run(
             ["ipmitool", "mc", "info"],
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             timeout=5,
             check=False,
         )
         # If ipmitool can communicate with BMC, IPMI is available
         if result.returncode == 0:
             ipmi_available = True
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        # ipmitool not installed or timed out
+    except (OSError, subprocess.SubprocessError):
+        # ipmitool not installed, not executable or timed out
         pass
 
 data = {"ipmi": ipmi_available}

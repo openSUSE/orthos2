@@ -6,6 +6,8 @@ Eliminates filesystem I/O for inventory generation.
 """
 
 import os
+import shlex
+from typing import Any, Dict
 
 from ansible.errors import AnsibleError
 from ansible.plugins.inventory import BaseInventoryPlugin
@@ -16,8 +18,27 @@ import django
 
 django.setup()
 
-from orthos2.data.models import Machine
+from orthos2.data.models import Machine, ServerConfig
 from orthos2.taskmanager.models import SingleTask
+from orthos2.utils.remote import identity_files
+
+
+def connection_variables() -> Dict[str, Any]:
+    """Return the SSH and privilege escalation variables that apply to every host."""
+    extra_args = (
+        "-o ConnectionAttempts=1 -o ConnectTimeout=5 -o StrictHostKeyChecking=no"
+    )
+    for path in identity_files():
+        extra_args += " -i " + shlex.quote(path)
+    variables: Dict[str, Any] = {
+        "ansible_connection": "ssh",
+        "ansible_user": ServerConfig.ssh.get_remote_user(),
+        "ansible_become": ServerConfig.ssh.get_become(),
+        "ansible_ssh_extra_args": extra_args,
+    }
+    if variables["ansible_become"]:
+        variables["ansible_become_method"] = ServerConfig.ssh.get_become_method()
+    return variables
 
 
 class InventoryModule(BaseInventoryPlugin):
@@ -78,6 +99,8 @@ class InventoryModule(BaseInventoryPlugin):
                 f"No machines found in database for FQDNs: {machines_fqdns}"
             )
 
+        connection = connection_variables()
+
         # Create 'all' group
         group = inventory.add_group("all")
 
@@ -91,14 +114,8 @@ class InventoryModule(BaseInventoryPlugin):
             # Set critical hostvar for callback plugin
             inventory.set_variable(host_name, "orthos2_machine_pk", machine.pk)
 
-            # Set SSH connection parameters (from current inventory.template)
-            inventory.set_variable(host_name, "ansible_connection", "ssh")
-            inventory.set_variable(host_name, "ansible_user", "root")
-            inventory.set_variable(
-                host_name,
-                "ansible_ssh_extra_args",
-                "-o ConnectionAttempts=1 -o ConnectTimeout=5 -o StrictHostKeyChecking=no",
-            )
+            for name, value in connection.items():
+                inventory.set_variable(host_name, name, value)
 
         # Log successful inventory generation
         self.display.vvv(

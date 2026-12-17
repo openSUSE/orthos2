@@ -410,6 +410,22 @@ class Machine(models.Model):
         help_text="Do the CPUs support native virtualization (KVM). This field is deprecated",
     )
 
+    VIRTUALIZATION_ROLE_CHOICES = [
+        ("none", "None"),
+        ("kvm_host", "KVM host"),
+        ("xen_dom0", "Xen dom0"),
+        ("xen_guest", "Xen guest"),
+        ("kvm_guest", "KVM guest"),
+    ]
+
+    virtualization_role: "models.CharField[str, str]" = models.CharField(
+        "Virtualization role",
+        max_length=16,
+        choices=VIRTUALIZATION_ROLE_CHOICES,
+        default="none",
+        help_text="Virtualization role detected by the Ansible scan",
+    )
+
     vm_max: "models.IntegerField[int, int]" = models.IntegerField(
         "Max. VMs",
         default=6,

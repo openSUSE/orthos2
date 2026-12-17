@@ -130,6 +130,7 @@ class MachineSerializer(serializers.ModelSerializer[Machine]):
             "cpu_threads",
             "cpu_flags",
             "ram_amount",
+            "virtualization_role",
             "serial_type",
             "serial_console_server",
             "serial_port",

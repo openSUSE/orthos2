@@ -5,15 +5,17 @@ Ansible scan result models.
 import logging
 from datetime import datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Dict
 
 from django.db import models
 from django.utils import timezone
 
 from orthos2.data.models.system import System
 from orthos2.utils.misc import normalize_ascii
+from orthos2.utils.xen import parse_xen_info
 
 if TYPE_CHECKING:
+    from orthos2.data.models.machine import Machine
     from orthos2.types import OptionalMachineForeignKey
 
 logger = logging.getLogger("tasks")
@@ -90,9 +92,11 @@ class AnsibleScanResult(models.Model):
             )
             machine.cpu_threads = machine.cpu_cores * threads_per_core
 
-        machine.cpu_speed = Decimal(
+        # The fact reports GHz, the field is MHz; str() avoids float artefacts.
+        cpu_speed_ghz = (
             facts.get("ansible_local", {}).get("cpuinfo", {}).get("cpuspeed", 0.0)
         )
+        machine.cpu_speed = Decimal(str(cpu_speed_ghz)) * 1000
         machine.cpu_flags = (
             facts.get("ansible_local", {}).get("cpuinfo", {}).get("flags", "")
         )
@@ -165,6 +169,9 @@ class AnsibleScanResult(models.Model):
         virt_role = facts.get("ansible_virtualization_role", "")
         virt_type = facts.get("ansible_virtualization_type", "")
         machine.vm_capable = virt_role == "host"
+        machine.virtualization_role = self._virtualization_role(
+            facts, virt_role, virt_type
+        )
 
         # Correct system type when Ansible identifies this machine as a VM guest
         # but it is currently labeled as a non-virtual system (e.g., BareMetal).
@@ -246,4 +253,55 @@ class AnsibleScanResult(models.Model):
         )
         machine.ipmi = facts.get("ansible_local", {}).get("ipmi", {}).get("ipmi", False)
 
+        self._apply_xen_dom0_hardware(machine)
+
         machine.save()
+
+    @staticmethod
+    def _virtualization_role(
+        facts: Dict[str, Any], virt_role: str, virt_type: str
+    ) -> str:
+        """
+        Derive the virtualization role of a machine from its facts.
+        """
+        xen_fact = facts.get("ansible_local", {}).get("xen")
+        xen_role = xen_fact.get("role") if isinstance(xen_fact, dict) else ""
+        virt_role = virt_role or ""
+        virt_type = (virt_type or "").lower()
+        if xen_role == "dom0":
+            return "xen_dom0"
+        if xen_role == "guest" or (virt_role == "guest" and virt_type == "xen"):
+            return "xen_guest"
+        if virt_type == "kvm" and virt_role == "host":
+            return "kvm_host"
+        if virt_type == "kvm" and virt_role == "guest":
+            return "kvm_guest"
+        return "none"
+
+    def _apply_xen_dom0_hardware(self, machine: "Machine") -> None:
+        """
+        Replace the dom0's own share of CPUs and RAM with the real hardware.
+
+        A dom0 only sees its own vCPUs and memory in the generic facts, ``xl info``
+        reports what the host really has.
+        """
+        xen_fact = self.facts_raw.get("ansible_local", {}).get("xen", {})
+        if not isinstance(xen_fact, dict) or xen_fact.get("role") != "dom0":
+            return
+        info = parse_xen_info(xen_fact.get("info_raw") or "")
+        nr_cpus = info.get("nr_cpus", 0)
+        if nr_cpus <= 0:
+            return
+
+        threads_per_core = info.get("threads_per_core", 0)
+        cores_per_socket = info.get("cores_per_socket", 0)
+        machine.cpu_threads = nr_cpus
+        machine.cpu_cores = max(nr_cpus // (threads_per_core or 1), 1)
+        if threads_per_core > 0 and cores_per_socket > 0:
+            machine.cpu_physical = max(
+                nr_cpus // (cores_per_socket * threads_per_core), 1
+            )
+        if "cpu_mhz" in info:
+            machine.cpu_speed = Decimal(info["cpu_mhz"])
+        if "total_memory" in info:
+            machine.ram_amount = info["total_memory"]

@@ -195,6 +195,30 @@
     "model": "data.serverconfig",
     "pk": null,
     "fields": {
+      "key": "ssh.remote.user",
+      "value": "root"
+    }
+  },
+  {
+    "model": "data.serverconfig",
+    "pk": null,
+    "fields": {
+      "key": "ssh.remote.become",
+      "value": "bool:false"
+    }
+  },
+  {
+    "model": "data.serverconfig",
+    "pk": null,
+    "fields": {
+      "key": "ssh.remote.become.method",
+      "value": "sudo"
+    }
+  },
+  {
+    "model": "data.serverconfig",
+    "pk": null,
+    "fields": {
       "key": "ssh.use.systemuser",
       "value": "bool:false"
     }

@@ -130,6 +130,7 @@ Example:
                 "cpu_threads",
                 "cpu_flags",
                 "ram_amount",
+                "virtualization_role",
                 None,
                 "serial_type",
                 "serial_cscreen_server",
