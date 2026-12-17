@@ -25,7 +25,9 @@ class RemotePowerTypeManager(models.Manager["RemotePowerType"]):
 
 class RemotePowerType(models.Model):
     """
-    This model represents a type of remote power control. Currently all power types can be categorized into the three
+    This model represents a type of remote power control.
+
+    Currently all power types can be categorized into the three
     cateogories of BMC, Remote Power Devices (e.g. PDUs) and Hypervisor Power Control.
     """
 

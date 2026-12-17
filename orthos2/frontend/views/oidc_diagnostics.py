@@ -1,6 +1,7 @@
 """
-Read-only superuser view of social-django's OIDC handshake bookkeeping
-tables (Association, Nonce). Neither is written or read by any Orthos2
+Read-only superuser view of social-django's OIDC handshake bookkeeping tables (Association, Nonce).
+
+Neither is written or read by any Orthos2
 code - they exist purely to support the OIDC login handshake, and this
 view exists only so a superuser can inspect them while troubleshooting.
 """

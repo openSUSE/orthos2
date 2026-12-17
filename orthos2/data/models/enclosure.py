@@ -130,7 +130,9 @@ class Enclosure(models.Model):
 
     def fetch_netbox_record(self) -> Optional[Dict[str, Any]]:
         """
-        Fetch the record of this Machine object. This will attempt to search either the DCIM or Virtual Machine
+        Fetch the record of this Machine object.
+
+        This will attempt to search either the DCIM or Virtual Machine
         endpoint of NetBox, depending on the System type of the machine.
 
         :returns: None in case the record cannot be retrieved. The Dict with the NetBox data otherwhise.

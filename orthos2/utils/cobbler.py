@@ -1,5 +1,7 @@
 """
-Utility module that wraps functionality that is related to Cobbler. This is assuming that the used Cobbler server
+Utility module that wraps functionality that is related to Cobbler.
+
+This is assuming that the used Cobbler server
 has version 4.0.0 or newer.
 """
 
@@ -142,8 +144,9 @@ def login_required(
 
 class CobblerServer:
     """
-    A short-lived class that will execute a required task related to a machine and should be thrown away after the task
-    has finished.
+    A short-lived class that will execute a required task related to a machine.
+
+    It should be thrown away after the task has finished.
     """
 
     def __init__(self, domain: "Domain"):
@@ -994,7 +997,9 @@ class CobblerServer:
     @login_required
     def get_profiles(self, architecture: str) -> List[str]:
         """
-        Get all profiles for a given architecture. This assumes that the architecture is part of the profile name
+        Get all profiles for a given architecture.
+
+        This assumes that the architecture is part of the profile name
         prefix in Cobbler.
 
         :param architecture: Architecture name.

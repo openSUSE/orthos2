@@ -1,6 +1,5 @@
 """
-All views that are under "/domain/<domain_id>/architectures" and
-"/domainarchitecture".
+All views that are under "/domain/<domain_id>/architectures" and "/domainarchitecture".
 
 These manage `DomainAdmin` rows - the through-model of `Domain.supported_architectures`
 that also carries the per-domain/architecture support contact email. The model is

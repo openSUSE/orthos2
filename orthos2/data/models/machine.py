@@ -765,7 +765,9 @@ class Machine(models.Model):
 
     def fetch_netbox_record(self) -> Optional[Dict[str, Any]]:
         """
-        Fetch the record of this Machine object. This will attempt to search either the DCIM or Virtual Machine
+        Fetch the record of this Machine object.
+
+        This will attempt to search either the DCIM or Virtual Machine
         endpoint of NetBox, depending on the System type of the machine.
 
         :returns: None in case the record cannot be retrieved. The Dict with the NetBox data otherwhise.
@@ -1350,8 +1352,7 @@ class Machine(models.Model):
 
     def is_vm_managed(self) -> bool:
         """
-        Is this a virtual machine and has a hypervisor and virt API assigned
-        through which it is managed?
+        Is this a virtual machine and has a hypervisor and virt API assigned through which it is managed?
 
         :return: `True` if machine has a hypervisor and a virtualization API assgined.
         """
@@ -1435,8 +1436,7 @@ class Machine(models.Model):
 
     def has_setup_capability(self) -> bool:
         """
-        Return true if a machines network domain supports the setup capability for the respective
-        architecture.
+        Return true if a machines network domain supports the setup capability for the respective architecture.
         """
         return self.architecture in self.fqdn_domain.supported_architectures.all()
 

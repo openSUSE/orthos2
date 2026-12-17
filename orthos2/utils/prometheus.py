@@ -1,5 +1,7 @@
 """
-Utility module that wraps functionality related to querying Prometheus. This talks to a
+Utility module that wraps functionality related to querying Prometheus.
+
+This talks to a
 Prometheus server's HTTP API (not a specific exporter) to answer instant queries such as
 `probe_success` for a given scrape job.
 """
@@ -39,8 +41,9 @@ class Prometheus:
 
     def probe_success_map(self, job: str) -> Dict[str, bool]:
         """
-        Fetch the current `probe_success` value for every instance scraped under the given job
-        in a single query, so callers don't need to query once per target.
+        Fetch the current `probe_success` value for every instance scraped under the given job.
+
+        This is done in a single query, so callers don't need to query once per target.
 
         :param job: Name of the Prometheus scrape job (e.g. "icmp-arch-ipv4").
         :returns: A mapping of instance (fqdn) to its latest probe_success state. Returns an

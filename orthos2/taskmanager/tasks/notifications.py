@@ -335,8 +335,9 @@ Orthos""".format(
 
 class CheckForPrimaryNetwork(Task):
     """
-    Checks if a machine has a primary Network interfaces.j
-    If not a mail is sent to the administrator
+    Check if a machine has a primary network interface.
+
+    If not, a mail is sent to the administrator.
     """
 
     def __init__(self, fqdn: str) -> None:

@@ -1,5 +1,7 @@
 """
-This module contains custom type shorthands that are required regularly in the codebase. The module should only be
+This module contains custom type shorthands that are required regularly in the codebase.
+
+The module should only be
 imported with the "TYPE_CHECKING" guard to prevent import issues.
 """
 

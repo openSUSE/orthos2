@@ -98,8 +98,9 @@ class DeviceType(models.Model):
         cls, netbox_device_type_id: Optional[int]
     ) -> Optional["DeviceType"]:
         """
-        Resolve a NetBox device-type ID to an Orthos2 `DeviceType`, creating
-        it (and its `Manufacturer`, via `Manufacturer.get_or_create_from_netbox()`,
+        Resolve a NetBox device-type ID to an Orthos2 `DeviceType`.
+
+        It is created (and its `Manufacturer`, via `Manufacturer.get_or_create_from_netbox()`,
         if needed) the first time Orthos2 sees it. Falls back to `(name,
         manufacturer)` and backfills `netbox_id` onto a match instead of
         creating a duplicate, the same way `Manufacturer` does - `DeviceType`

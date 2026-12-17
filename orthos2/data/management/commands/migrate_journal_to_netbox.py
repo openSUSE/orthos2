@@ -40,8 +40,9 @@ class Command(BaseCommand):
     @staticmethod
     def _comment(entry: JournalEntry) -> str:
         """
-        The NetBox server assigns author and timestamp itself when an entry is created, so keep the original
-        provenance in the text.
+        Keep the original provenance in the text.
+
+        The NetBox server assigns author and timestamp itself when an entry is created.
         """
         reporter = entry.reporter.username if entry.reporter else "unknown"
         created = entry.created.strftime("%Y-%m-%d %H:%M")

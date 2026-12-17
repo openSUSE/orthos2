@@ -206,6 +206,7 @@ def status_bmc_ipv6(bmc: BMC) -> SafeString:
 def status_bmc(machine: Machine) -> SafeString:
     """
     Single combined BMC-reachability indicator (IPv4 or IPv6), for use in dense list views.
+
     See `status_bmc_ipv4`/`status_bmc_ipv6` for the separate per-protocol indicators.
     """
     if not machine.has_bmc():

@@ -1,6 +1,5 @@
 """
-Module which contains functionality related to the custom Serializer that is responsible for the "SerialConsoleType"
-model.
+Module which contains functionality related to the custom Serializer of the "SerialConsoleType" model.
 """
 
 from typing import Dict

@@ -22,7 +22,9 @@ class RegenerateCobbler(Task):
 
     def _get_domains(self) -> QuerySet["Domain"]:
         """
-        Returns network domain(s) for which Cobbler entries should be regenerated. Return all if no
+        Returns network domain(s) for which Cobbler entries should be regenerated.
+
+        Return all if no
         domain ID is given.
         """
         if self._domain_id:

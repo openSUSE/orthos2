@@ -122,8 +122,9 @@ def add_domain(domain: str, queries: List[Any]) -> None:
 
 def add_arch_relations(queries: List[Any]):
     """
-    We always need arch.suse.de domain and markeb.arch.suse.de
-    We delete unneeded machine references
+    Delete unneeded machine references.
+
+    We always need arch.suse.de domain and markeb.arch.suse.de.
     """
     query = Domain.objects.filter(name="arch.suse.de")
     for item in query:

@@ -1,6 +1,5 @@
 """
-Module which contains functionality related to the custom Serializer that is responsible for the "Architecture"
-model.
+Module which contains functionality related to the custom Serializer that is responsible for the "Architecture" model.
 """
 
 from typing import Dict

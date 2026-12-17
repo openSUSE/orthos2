@@ -31,8 +31,9 @@ import netaddr.ip
 
 class IPMatchFilter(object):
     """
-    Simple IP Match filter with a list of allowed subnets with optional list of disallowed ranges
-    or networks:
+    Simple IP Match filter with a list of allowed subnets with optional list of disallowed ranges or networks.
+
+    The filter is configured as follows:
 
     Example:
         [(subnet, [range, ...]), ...)
@@ -78,8 +79,7 @@ class IPMatchFilter(object):
 
     def add_range(self, beg: str, end: Optional[str] = None) -> bool:
         """
-        Add a range to matching subnet giving either its begin and end or also as network in
-        begin.
+        Add a range to matching subnet giving either its begin and end or also as network in begin.
         """
         if end is None:
             rn = netaddr.ip.IPNetwork(beg)

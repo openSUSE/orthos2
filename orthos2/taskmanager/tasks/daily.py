@@ -95,8 +95,7 @@ class DailyNetboxFetch(Task):
 
 class DailyManufacturerDeviceTypeCleanup(Task):
     """
-    Delete Manufacturer/DeviceType rows no longer referenced by any Machine
-    or Enclosure.
+    Delete Manufacturer/DeviceType rows no longer referenced by any Machine or Enclosure.
     """
 
     def execute(self) -> None:

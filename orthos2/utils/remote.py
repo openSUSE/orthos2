@@ -11,8 +11,7 @@ logger = logging.getLogger("utils")
 
 def single_quote(buf: str) -> str:
     r"""
-    Put the whole string into single quotes and escape
-    single quotes via '\'' to properly pass shell commands via ssh
+    Put the whole string into single quotes and escape single quotes via '\'' to pass shell commands via ssh.
 
     @type  buf: string
     @param buf: The string to be escaped.

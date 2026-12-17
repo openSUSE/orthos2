@@ -101,6 +101,7 @@ class RemotePower(models.Model):
     def clean_fence_agent(self) -> None:
         """
         Validate the fence_agent field to ensure it is of type "hypervisor".
+
         This method is called automatically by Django's validation system.
         """
         if not self.fence_agent:
@@ -190,7 +191,9 @@ class RemotePower(models.Model):
 
     def get_remotepower_fence(self) -> "RemotePowerType":
         """
-        Get the fence agent for the remote power object. This is giving you either the directly set fence agent, the
+        Get the fence agent for the remote power object.
+
+        This is giving you either the directly set fence agent, the
         remote power device fence agent or the BMC fence agent.
 
         :returns: The fence agent for the remote power object
@@ -279,7 +282,8 @@ class RemotePower(models.Model):
 
     def get_credentials(self) -> Tuple[str, str]:
         """
-        Return username and password for a login on the switching device
+        Return username and password for a login on the switching device.
+
         Use Values from the approrpriate device object, If they don't exist
         fall back to the server config. If that does not exist either, raise an
         exception.

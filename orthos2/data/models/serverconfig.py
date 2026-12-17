@@ -89,8 +89,7 @@ class ServerConfigManager(models.Manager["ServerConfig"]):
 
     def get_daily_execution_time(self) -> Optional[datetime.time]:
         """
-        Return the execution time when daily tasks should be executed as datetime.time
-        object.
+        Return the execution time when daily tasks should be executed as datetime.time object.
         """
         try:
             obj = ServerConfig.objects.get(key="tasks.daily.executiontime")

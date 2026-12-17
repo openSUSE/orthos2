@@ -73,7 +73,9 @@ def has_valid_domain_ending(
     fqdn: str, valid_endings: Optional[Union[str, List[str]]]
 ) -> bool:
     """
-    Check if FQDN has valid domain ending. This check can be bypassed if no
+    Check if FQDN has valid domain ending.
+
+    This check can be bypassed if no
     valid domain endings are given.
 
     Example:

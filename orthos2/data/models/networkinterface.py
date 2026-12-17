@@ -207,7 +207,9 @@ class NetworkInterface(models.Model):
 
     def fetch_netbox_record(self) -> Dict[str, Any]:
         """
-        Fetch the NetBox record of this NetworkInterface objects. This will attempt to search either the Virtual Machine
+        Fetch the NetBox record of this NetworkInterface objects.
+
+        This will attempt to search either the Virtual Machine
         or DCIM endpoint, depending on the System type of the machine.
 
         :returns: An empty dict in case no network interface could be found in NetBox that matches the MAC of this

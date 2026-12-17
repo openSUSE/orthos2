@@ -19,7 +19,9 @@ logger = logging.getLogger("utils")
 
 def unwrap_custom_field_choice(value: Optional[Any]) -> Optional[str]:
     """
-    Since 4.7 NetBox returns custom select/choice fields as either `None` or a
+    Unwrap custom select/choice fields returned by NetBox.
+
+    Since 4.7 NetBox returns them as either `None` or a
     `{"value": ..., "label": ...}` sub-object instead of a plain scalar.
     """
     if isinstance(value, dict):

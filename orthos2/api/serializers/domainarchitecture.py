@@ -1,6 +1,7 @@
 """
-Module which contains functionality related to the custom Serializer that is responsible for the `DomainAdmin`
-model (the through-model of `Domain.supported_architectures`, exposed here as "domain architecture").
+Module which contains functionality related to the custom Serializer of the `DomainAdmin` model.
+
+The model is the through-model of `Domain.supported_architectures`, exposed here as "domain architecture").
 """
 
 from typing import Dict
