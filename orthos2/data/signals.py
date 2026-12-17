@@ -76,7 +76,8 @@ def machine_post_save(
 def machine_pre_delete(
     sender: Any, instance: Machine, *args: Any, **kwargs: Any
 ) -> None:
-    """Pre delete action for machine. Save deleted machine object as file for archiving.
+    """
+    Pre delete action for machine. Save deleted machine object as file for archiving.
     Also remove the machine from the cobbler Server.
     """
     try:

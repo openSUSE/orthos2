@@ -503,7 +503,8 @@ class Libvirt(VirtualizationAPI):
         return True
 
     def _remove(self, vm: "Machine") -> bool:
-        """Wrapper function for removing a VM (destroy domain > undefine domain).
+        """
+        Wrapper function for removing a VM (destroy domain > undefine domain).
 
         :return: Bool whether the VM could successfully be removed via virsh from Hypervisor
         """
