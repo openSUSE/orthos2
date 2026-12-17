@@ -107,6 +107,11 @@ Once you have reserved the machine yourself, several more actions become availab
 - Rescan All: Rescan all information of a machine.
 - Rescan Installations: Rescan the installation status of a machine.
 - Power On, Power Off, Reboot, Check Power Status: Control and query the machine's remote power state.
+- Queue SOL Deactivation: Only shown if the serial console type of the machine uses IPMI Serial-over-LAN. A BMC
+  allows only one SOL session at a time, so a session that was left open (for example by an ``ipmitool sol activate``
+  on your workstation) blocks the serial console in Orthos 2. This button ends that session. The deactivation runs
+  in the background on the serial console server of the machine's domain. The button reports an error right away if
+  the machine has no BMC or its domain has no serial console server.
 - Fetch NetBox, Setup Machine: Available to you too while the machine is reserved under your name; each is enabled
   based on the machine's own state (whether it has a NetBox ID, and whether it supports the "Setup Machine"
   workflow) rather than on your permissions.

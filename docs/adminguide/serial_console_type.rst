@@ -47,6 +47,15 @@ server configuration keys ``serialconsole.ipmi.username`` and ``serialconsole.ip
 that only has a password (e.g. the IPMI of IBM Power ASMI) gets an empty user, which is written as ``''`` so that
 ``-U {{ ipmi.user }}`` still passes an empty argument. Don't put quotes around ``{{ ipmi.user }}`` in the command.
 
+Has IPMI SOL
+============
+
+Set this for types that connect through IPMI Serial-over-LAN (``ipmitool ... sol activate``). Machines with such a
+type get the "Queue SOL Deactivation" button on their machine page. It runs ``ipmitool -I lanplus -H <BMC> [-U <user>]
+-E sol deactivate`` as the ``_cscreen`` user on the serial console server of the machine's domain. The BMC
+credentials are resolved like ``ipmi.user`` and ``ipmi.password`` above; ``-U`` is left out for a BMC that only has a
+password. If the command of the type contains ``-4`` or ``-6``, the same option is passed to the deactivation.
+
 Comment
 =======
 
