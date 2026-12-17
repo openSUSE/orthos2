@@ -1080,21 +1080,46 @@ class Machine(models.Model):
         return self.system.allowBMC
 
     @property
-    def bmc(self) -> Optional[BMC]:
+    def own_bmc(self) -> Optional[BMC]:
         """
-        Return the primary BMC of the machine.
+        Return the primary BMC that belongs to the machine itself.
 
         Falls back to the oldest BMC if none is flagged as primary (e.g. data loaded from a fixture without the
-        flag). Use ``bmcs`` to access all BMCs of the machine.
+        flag). Use ``bmcs`` to access all own BMCs.
         """
         if self.pk is None:
             return None
         return self.bmcs.order_by("-primary", "pk").first()
 
-    def has_bmc(self) -> bool:
+    def effective_bmcs(self) -> "QuerySet[BMC]":
+        """
+        Return the BMCs that manage the machine, the primary BMC first.
+
+        These are the own BMCs. Only a machine without own BMC uses the BMCs of its enclosure, and only if its system
+        allows BMCs.
+        """
         if self.pk is None:
-            return False
-        return self.bmcs.exists()
+            return BMC.objects.none()
+        if self.bmcs.exists():
+            return self.bmcs.order_by("-primary", "pk")
+        if self.bmc_allowed():
+            return BMC.objects.filter(enclosure_id=self.enclosure_id).order_by(
+                "-primary", "pk"
+            )
+        return BMC.objects.none()
+
+    @property
+    def bmc(self) -> Optional[BMC]:
+        """
+        Return the primary effective BMC, i.e. the own BMC or else the BMC of the enclosure.
+        """
+        return self.effective_bmcs().first()
+
+    def has_bmc(self) -> bool:
+        """
+        Return whether the machine has an effective BMC.
+        """
+        return self.effective_bmcs().exists()
 
     def _primary_bmc_snapshot(self) -> Optional[Tuple[str, str, str, str]]:
         """Return the values of the primary BMC that require a Cobbler update when they change."""
@@ -1675,8 +1700,11 @@ class Machine(models.Model):
             )
             return False
 
-        if not self.has_bmc():
-            logger.warning("SOL deactivate skipped for %s: no BMC available", self.fqdn)
+        if self.own_bmc is None:
+            logger.warning(
+                "SOL deactivate skipped for %s: no BMC of the machine itself",
+                self.fqdn,
+            )
             return False
 
         if not self.fqdn_domain.cscreen_server:

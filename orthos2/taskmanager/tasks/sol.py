@@ -35,7 +35,7 @@ class DeactivateSerialOverLan(Task):
             )
             return
 
-        bmc = machine.bmc
+        bmc = machine.own_bmc
         if bmc is None:
             logger.error(
                 "SOL deactivate skipped because machine has no BMC: %s", machine.fqdn

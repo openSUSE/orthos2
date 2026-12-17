@@ -20,10 +20,12 @@ from orthos2.utils.netbox import Netbox
 if TYPE_CHECKING:
     from django.db.models.fields.related_descriptors import RelatedManager
 
+    from orthos2.data.models.machine import Machine
     from orthos2.types import (
-        MandatoryMachineForeignKey,
         MandatoryRemotePowerTypeForeignKey,
         OptionalDateTimeField,
+        OptionalEnclosureForeignKey,
+        OptionalMachineForeignKey,
     )
 
 logger = logging.getLogger("models")
@@ -72,11 +74,22 @@ class BMC(models.Model):
         validators=[validate_mac_address],
     )
 
-    machine_id: int
-    machine: "MandatoryMachineForeignKey" = models.ForeignKey(
+    machine_id: Optional[int]
+    machine: "OptionalMachineForeignKey" = models.ForeignKey(
         "data.Machine",
         on_delete=models.CASCADE,
         related_name="bmcs",
+        null=True,
+        blank=True,
+    )
+
+    enclosure_id: Optional[int]
+    enclosure: "OptionalEnclosureForeignKey" = models.ForeignKey(
+        "data.Enclosure",
+        on_delete=models.CASCADE,
+        related_name="bmcs",
+        null=True,
+        blank=True,
     )
 
     primary: "models.BooleanField[bool, bool]" = models.BooleanField(
@@ -163,7 +176,40 @@ class BMC(models.Model):
                 condition=models.Q(primary=True),
                 name="data_bmc_unique_primary_per_machine",
             ),
+            models.UniqueConstraint(
+                fields=["enclosure"],
+                condition=models.Q(primary=True),
+                name="data_bmc_unique_primary_per_enclosure",
+            ),
+            models.CheckConstraint(
+                check=(
+                    models.Q(machine__isnull=False, enclosure__isnull=True)
+                    | models.Q(machine__isnull=True, enclosure__isnull=False)
+                ),
+                name="data_bmc_exactly_one_owner",
+            ),
         ]
+
+    @property
+    def owner_is_enclosure(self) -> bool:
+        """
+        Return whether the BMC belongs to an enclosure instead of a machine.
+        """
+        return self.enclosure_id is not None
+
+    def sibling_bmcs(self) -> "models.QuerySet[BMC]":
+        """
+        Return the BMCs of the same owner, including this one.
+        """
+        if self.enclosure_id is not None:
+            return BMC.objects.filter(enclosure_id=self.enclosure_id)
+        return BMC.objects.filter(machine_id=self.machine_id)  # type: ignore[misc]
+
+    def _owner_machine(self) -> "Machine":
+        """Return the owning machine of a machine BMC, as NetBox lookups only support machine BMCs yet."""
+        if self.machine is None:
+            raise ValueError(f"BMC {self.fqdn} is not owned by a machine.")
+        return self.machine
 
     def natural_key(self) -> str:
         return self.fqdn
@@ -182,13 +228,13 @@ class BMC(models.Model):
                   interface.
         """
         netbox_api = Netbox.get_instance()
-        if self.machine.system.virtual:
+        if self._owner_machine().system.virtual:
             netbox_interfaces = netbox_api.check_vm_interface_by_id(
-                self.machine.netbox_id
+                self._owner_machine().netbox_id
             )
         else:
             netbox_interfaces = netbox_api.check_interface_mgmt_by_id(
-                self.machine.netbox_id
+                self._owner_machine().netbox_id
             )
         netbox_interface = {}
         for interface in netbox_interfaces:
@@ -204,7 +250,7 @@ class BMC(models.Model):
         Fetch the IPs that are assigned to a given network interface in NetBox.
         """
         netbox_api = Netbox.get_instance()
-        if self.machine.system.virtual:
+        if self._owner_machine().system.virtual:
             return netbox_api.check_ip_by_vm_interface(interface_id)
         else:
             return netbox_api.check_ip_by_interface(interface_id)
@@ -213,7 +259,7 @@ class BMC(models.Model):
         """
         Compare the current data in the database of Orthos 2 with the data from NetBox.
         """
-        if self.machine.netbox_id == 0:
+        if self._owner_machine().netbox_id == 0:
             logger.debug("Skipping comparision because NetBox ID is 0.")
             return
 
@@ -226,7 +272,7 @@ class BMC(models.Model):
         )
         run_obj.save()
 
-        netbox_machine = self.machine.fetch_netbox_record()
+        netbox_machine = self._owner_machine().fetch_netbox_record()
         if netbox_machine is None:
             return
         netbox_interface = self.fetch_netbox_record()
@@ -256,7 +302,7 @@ class BMC(models.Model):
         # OOB IP
         machine_primary_oob = netbox_machine.get("oob_ip", "<not set>")
         # Virtual machines don't have out-of-band IPs
-        if not self.machine.system.virtual:
+        if not self._owner_machine().system.virtual:
             NetboxOrthosComparisionResult(
                 run_id=run_obj,
                 property_name="NetBox Out-Of-Band IP set?",
@@ -293,7 +339,7 @@ class BMC(models.Model):
         """
         Fetch information from Netbox.
         """
-        if self.machine.netbox_id == 0:
+        if self._owner_machine().netbox_id == 0:
             logger.debug("Skipping fetching from NetBox because NetBox ID is 0.")
             return
 
@@ -328,7 +374,17 @@ class BMC(models.Model):
             self.save()
 
     def clean(self) -> None:
-        """Validate credentials, network membership and cross-model uniqueness."""
+        """
+        Validate the owner, credentials, network membership and cross-model uniqueness.
+        """
+        if (self.machine_id is None) == (self.enclosure_id is None):
+            raise ValidationError("A BMC belongs to either a machine or an enclosure.")
+        self.clean_content()
+
+    def clean_content(self) -> None:
+        """
+        Validate credentials, network membership and cross-model uniqueness, but not the owner.
+        """
         # The username is optional: some BMCs (e.g. the IPMI of IBM Power ASMI) only use a password.
         if self.username and not self.password:
             raise ValidationError("Username also needs a password!")
@@ -367,6 +423,7 @@ class BMC(models.Model):
         if (
             (self.ip_address_v4 or self.ip_address_v6)
             and self.machine_id is not None
+            and self.machine is not None
             and not self.machine.administrative
         ):
             from orthos2.data.models.domain import Domain
@@ -396,16 +453,16 @@ class BMC(models.Model):
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         """
-        Save the BMC and keep exactly one primary BMC per machine.
+        Save the BMC and keep exactly one primary BMC per owner (machine or enclosure).
 
-        A BMC that is saved as primary demotes the previous primary BMC of the machine. A BMC that is saved as
-        non-primary becomes primary anyway if the machine has no other primary BMC, so the first BMC of a machine is
+        A BMC that is saved as primary demotes the previous primary BMC of its owner. A BMC that is saved as
+        non-primary becomes primary anyway if the owner has no other primary BMC, so the first BMC of an owner is
         always the primary one and the primary BMC can't be demoted without promoting another one.
         """
         with transaction.atomic():
-            other_primaries = BMC.objects.filter(
-                machine_id=self.machine_id, primary=True
-            ).exclude(pk=self.pk)
+            other_primaries = (
+                self.sibling_bmcs().filter(primary=True).exclude(pk=self.pk)
+            )
             if self.primary:
                 other_primaries.update(primary=False)
             elif not other_primaries.exists():
@@ -414,13 +471,17 @@ class BMC(models.Model):
                 if update_fields is not None and "primary" not in update_fields:
                     kwargs["update_fields"] = [*update_fields, "primary"]
             super().save(*args, **kwargs)
+        if self.machine is None:
+            return
         if self.machine.bmc_allowed() and not self.machine.has_remotepower():
             from orthos2.data.models.remotepower import RemotePower
 
             RemotePower(machine=self.machine).save()
 
     def make_primary(self) -> None:
-        """Make this BMC the primary BMC of its machine and demote the previous primary BMC."""
+        """
+        Make this BMC the primary BMC of its owner and demote the previous primary BMC.
+        """
         self.primary = True
         self.save()
 
@@ -431,12 +492,12 @@ class BMC(models.Model):
 def promote_next_primary_bmc(
     sender: Any, instance: BMC, *args: Any, **kwargs: Any
 ) -> None:
-    """Promote the oldest remaining BMC of the machine if the primary BMC got deleted."""
+    """
+    Promote the oldest remaining BMC of the owner if the primary BMC got deleted.
+    """
     if not instance.primary:
         return
-    successor = (
-        BMC.objects.filter(machine_id=instance.machine_id).order_by("pk").first()
-    )
+    successor = instance.sibling_bmcs().order_by("pk").first()
     if successor is None:
         return
     # update() instead of save(): promoting must not re-run the side effects of BMC.save().

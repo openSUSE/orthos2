@@ -566,7 +566,7 @@ class BMCAPIForm(forms.Form, BaseAPIForm):
         if cleaned_data is None:
             return None
         bmc = BMC(machine=self.machine, **cleaned_data)
-        bmc.clean()
+        bmc.clean_content()
         # A BMC saves directly, bypassing Machine.save()'s own "{system} systems
         # cannot use a BMC" check - without this, a disallowed BMC could be
         # attached here and then permanently block every future save() of the

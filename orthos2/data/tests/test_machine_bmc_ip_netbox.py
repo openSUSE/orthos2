@@ -182,6 +182,7 @@ class FetchNetboxMultipleBmcTest(TestCase):
         self._run_fetch([self._mgmt_interface(13, other_bmc.mac)])
 
         other_bmc.refresh_from_db()
+        assert other_bmc.machine is not None
         assert other_bmc.machine.fqdn == "testsys.orthos2.test"
         assert other_bmc.fqdn == "testsys-sp.orthos2.test"
         assert self.machine.bmcs.count() == 1

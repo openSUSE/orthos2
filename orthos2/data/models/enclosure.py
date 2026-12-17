@@ -18,6 +18,7 @@ from orthos2.utils.netbox import Netbox
 if TYPE_CHECKING:
     from django.db.models.fields.related_descriptors import RelatedManager
 
+    from orthos2.data.models.bmc import BMC
     from orthos2.data.models.machine import Machine
     from orthos2.types import OptionalDateTimeField, OptionalDeviceTypeForeignKey
 
@@ -60,6 +61,7 @@ class Enclosure(models.Model):
     )
 
     machine_set: models.Manager["Machine"]
+    bmcs: "RelatedManager[BMC]"
 
     netbox_id: "models.PositiveIntegerField[int, int]" = models.PositiveIntegerField(
         verbose_name="NetBox ID",
