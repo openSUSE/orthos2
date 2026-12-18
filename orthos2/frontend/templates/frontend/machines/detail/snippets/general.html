@@ -2,10 +2,12 @@
 {% load filters %}
 <div class="title">
   <h5>General Information
-    {% if machine.bmc %}
+    {% with bmc=machine.bmc %}
+    {% if bmc %}
     <span class="ms-2" />
-    <i class="fa-solid fa-heart-pulse" title="Machine has BMC: {{ machine.bmc.fqdn}}"></i>
+    <i class="fa-solid fa-heart-pulse" title="Machine has BMC: {{ bmc.fqdn }}"></i>
     {% endif %}
+    {% endwith %}
     {% if machine.serialconsole %}
     <span class="ms-2" />
     <i class="fa-solid fa-desktop" title="Machine has serial console ({{ machine.serialconsole.type.name }})"></i>
@@ -92,12 +94,12 @@
       <td class="th fw-bold">Grafana Dashboard</td>
       <td><a href="{{ GRAFANA_URL }}/d/{{ GRAFANA_HOST_DASHBOARD_UID }}/orthos-2-host-details?var-instance={{ machine.fqdn|urlencode }}">Host: {{ machine.fqdn }}</a></td>
     </tr>
-    {% if machine.bmc %}
+    {% for bmc in machine.bmcs.all %}
     <tr>
       <td class="th fw-bold">Grafana Dashboard (BMC)</td>
-      <td><a href="{{ GRAFANA_URL }}/d/{{ GRAFANA_HOST_DASHBOARD_UID }}/orthos-2-host-details?var-instance={{ machine.bmc.fqdn|urlencode }}">BMC: {{ machine.bmc.fqdn }}</a></td>
+      <td><a href="{{ GRAFANA_URL }}/d/{{ GRAFANA_HOST_DASHBOARD_UID }}/orthos-2-host-details?var-instance={{ bmc.fqdn|urlencode }}">BMC: {{ bmc.fqdn }}</a></td>
     </tr>
-    {% endif %}
+    {% endfor %}
     {% endif %}
     {% if perms.data and perms.data.change_enclosure %}
     <tr>

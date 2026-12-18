@@ -1,15 +1,18 @@
 from unittest import mock
 
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 from orthos2.data.models import (
     BMC,
     Domain,
+    Enclosure,
     Machine,
     RemotePower,
     RemotePowerDevice,
     RemotePowerType,
     ServerConfig,
+    System,
 )
 
 
@@ -130,7 +133,12 @@ class RemotePowerGetCredentialsTests(TestCase):
         self.remote_power = RemotePower(
             machine=self.machine, fence_agent=self.fence_agent
         )
-        self.machine.bmc = self.bmc
+        # The BMC stays unsaved, so each test can change its credentials in memory.
+        patcher = mock.patch.object(
+            Machine, "own_bmc", new_callable=mock.PropertyMock, return_value=self.bmc
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _set_defaults(self, username: str, password: str) -> None:
         ServerConfig.objects.update_or_create(
@@ -222,3 +230,49 @@ class RemotePowerGetCredentialsTests(TestCase):
 
         # Assert
         self.assertEqual(result, ("default-user", "secret"))
+
+
+class RemotePowerEnclosureBMCTests(TestCase):
+    """
+    Power control never uses a BMC of the enclosure.
+    """
+
+    fixtures = [
+        "orthos2/utils/tests/fixtures/machines.json",
+        "orthos2/data/fixtures/tests/test_serverconfig_domainending.json",
+    ]
+
+    def setUp(self) -> None:
+        self.fence_agent = RemotePowerType.objects.get(name="ipmilanplus")
+        System.objects.filter(name="BareMetal").update(allowBMC=True)
+        self.machine = Machine.objects.get(fqdn="cobbler.orthos2.test")
+        self.machine.bmcs.all().delete()
+        RemotePower.objects.all().delete()
+        BMC.objects.create(
+            enclosure=Enclosure.objects.get(name="test"),
+            fqdn="fsp-01.orthos2.test",
+            mac="AA:BB:CC:EE:00:01",
+            fence_agent=self.fence_agent,
+        )
+        self.remote_power = RemotePower(
+            machine=self.machine, fence_agent=self.fence_agent
+        )
+
+    def test_remotepower_bmc_fence_rejects_enclosure_bmc(self) -> None:
+        with self.assertRaises(ValidationError) as context:
+            self.remote_power.clean()
+
+        self.assertEqual(
+            context.exception.messages,
+            [
+                "Remote power needs a BMC of the machine itself; enclosure BMCs can't be used."
+            ],
+        )
+
+    def test_get_credentials_ignores_enclosure_bmc(self) -> None:
+        with self.assertRaisesMessage(ValueError, "No BMC set for this machine"):
+            self.remote_power.get_credentials()
+
+    def test_get_power_address_ignores_enclosure_bmc(self) -> None:
+        with self.assertRaisesMessage(ValueError, "No BMC set for this machine"):
+            self.remote_power.get_power_address()

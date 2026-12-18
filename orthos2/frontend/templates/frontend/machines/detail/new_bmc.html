@@ -11,11 +11,6 @@
       <form
         class="pt-3"
         method="post"
-        {% if action == 'new' %}
-          action="{% url 'frontend:new_bmc' machine.pk %}"
-        {% elif action == 'edit' %}
-          action="{% url 'frontend:edit_bmc' object.id %}"
-        {% endif %}
       >
         {% csrf_token %}
 
@@ -129,7 +124,7 @@
         <div class="row" style="margin: 5px;">
           <div class="col-6">
             <a
-              href="{% url 'frontend:networkinterfaces' machine.pk %}"
+              href="{{ cancel_url }}"
               class="btn btn-outline-secondary btn-sm w-100"
             >
               Cancel

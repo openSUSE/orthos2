@@ -42,13 +42,13 @@
   </tbody>
 </table>
 
-{% if machine.has_bmc %}
+{% for entry in bmc_runs %}
 <div class="title">
-  <h5>BMC - UUID {{ bmc_run.run_id }}</h5>
+  <h5>BMC {{ entry.bmc.fqdn }}{% if entry.bmc.primary %} (primary){% endif %} - UUID {{ entry.run.run_id }}</h5>
 </div>
 
-<p>Most recent BMC update: {{ machine.bmc.netbox_last_fetch_attempt }}</p>
-<p>Data fetched at: {{ bmc_run.compare_timestamp }}</p>
+<p>Most recent BMC update: {{ entry.bmc.netbox_last_fetch_attempt }}</p>
+<p>Data fetched at: {{ entry.run.compare_timestamp }}</p>
 
 <table class="table table-bordered small table-hover">
   <thead class="thead-default text-start">
@@ -58,7 +58,7 @@
     <th>Is data equal?</th>
   </thead>
   <tbody>
-    {% for result in bmc_run.results.all %}
+    {% for result in entry.run.results.all %}
     <tr class="clickable-row" data-href="#{{ result.id }}">
         <td>{{ result.property_name }}</td>
         <td>{{ result.orthos_result|format_empty_str }}</td>
@@ -72,7 +72,7 @@
     {% endfor %}
   </tbody>
 </table>
-{% endif %}
+{% endfor %}
 
 <div class="title">
   <h5>Network Interfaces</h5>

@@ -1868,11 +1868,12 @@ class EditBMCCommand(BaseAPIView):
             "fence_agent",
             "ip_address_v4",
             "ip_address_v6",
+            "primary",
         ],
     )
 
     HELP_SHORT = "Edits a BMC in the database."
-    HELP = """Edits a BMC in the database (superusers only).
+    HELP = """Edits a BMC of a machine or of an enclosure in the database (superusers only).
 
     Usage:
         EDIT bmc <id>
@@ -1906,7 +1907,7 @@ class EditBMCCommand(BaseAPIView):
                 "BMC with id '{}' does not exist!".format(bmc_id)
             ).as_json
 
-        form = BMCAPIForm(machine=bmc.machine)
+        form = BMCAPIForm(machine=bmc.machine, enclosure=bmc.enclosure)
         for field_name in form._query_fields:  # type: ignore
             form.fields[field_name].initial = getattr(bmc, field_name)
         fields = form.as_dict()
@@ -1936,10 +1937,12 @@ class EditBMCCommand(BaseAPIView):
                 "BMC with id '{}' does not exist!".format(bmc_id)
             ).as_json
 
-        form = BMCAPIForm(data, machine=bmc.machine)
+        form = BMCAPIForm(data, machine=bmc.machine, enclosure=bmc.enclosure)
 
         if form.is_valid():
             try:
+                # "primary" can only promote a BMC: BMC.save() keeps the current primary BMC primary until
+                # another BMC of the machine is made primary.
                 for field_name, value in form.cleaned_data.items():
                     setattr(bmc, field_name, value)
                 bmc.save()

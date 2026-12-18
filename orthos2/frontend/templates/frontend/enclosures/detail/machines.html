@@ -48,9 +48,11 @@
         </td>
         {% endif %}
         <td>
-        {% if machine.bmc %}
-          <i class="fa-solid fa-heart-pulse" title="Machine has BMC: {{ machine.bmc.fqdn }}"></i>
+        {% with bmc=machine.bmc %}
+        {% if bmc %}
+          <i class="fa-solid fa-heart-pulse" title="Machine has BMC: {{ bmc.fqdn }}"></i>
         {% endif %}
+        {% endwith %}
         </td>
         <td>
         {% if machine.serialconsole %}

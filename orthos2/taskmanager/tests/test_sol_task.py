@@ -2,7 +2,14 @@ from unittest import mock
 
 from django.test import TestCase
 
-from orthos2.data.models import BMC, Machine, ServerConfig
+from orthos2.data.models import (
+    BMC,
+    Enclosure,
+    Machine,
+    RemotePowerType,
+    ServerConfig,
+    System,
+)
 from orthos2.taskmanager.tasks.sol import DeactivateSerialOverLan
 
 
@@ -114,3 +121,37 @@ class DeactivateSerialOverLanTaskTest(TestCase):
         self.assertIn("-U default-user -E sol deactivate", command)
         environment = mocked_conn.execute.call_args.kwargs["environment"]
         self.assertEqual(environment["IPMI_PASSWORD"], "default-password")
+
+
+class DeactivateSerialOverLanEnclosureBMCTest(TestCase):
+    fixtures = [
+        "orthos2/utils/tests/fixtures/machines.json",
+        "orthos2/data/fixtures/tests/test_serverconfig_domainending.json",
+    ]
+
+    @mock.patch("orthos2.taskmanager.tasks.sol.SSH")
+    def test_sol_deactivate_skips_enclosure_bmc(
+        self, mocked_ssh: mock.MagicMock
+    ) -> None:
+        """
+        Task must not deactivate SOL on a BMC of the enclosure.
+        """
+        # Arrange
+        System.objects.filter(name="BareMetal").update(allowBMC=True)
+        machine = Machine.objects.get(pk=2)
+        machine.fqdn_domain.__class__.objects.filter(pk=machine.fqdn_domain.pk).update(
+            cscreen_server=machine
+        )
+        machine.bmcs.all().delete()
+        BMC.objects.create(
+            enclosure=Enclosure.objects.get(name="test"),
+            fqdn="fsp-01.orthos2.test",
+            mac="AA:BB:CC:EE:00:01",
+            fence_agent=RemotePowerType.objects.get(name="ipmilanplus"),
+        )
+
+        # Act
+        DeactivateSerialOverLan(machine.pk).execute()
+
+        # Assert
+        mocked_ssh.assert_not_called()

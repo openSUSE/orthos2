@@ -14,10 +14,12 @@ from orthos2.data.models.netboxorthoscomparision import (
     NetboxOrthosComparisionRun,
 )
 from orthos2.utils.netbox import Netbox
+from orthos2.utils.netbox_bmc import import_netbox_bmcs
 
 if TYPE_CHECKING:
     from django.db.models.fields.related_descriptors import RelatedManager
 
+    from orthos2.data.models.bmc import BMC
     from orthos2.data.models.machine import Machine
     from orthos2.types import OptionalDateTimeField, OptionalDeviceTypeForeignKey
 
@@ -60,6 +62,7 @@ class Enclosure(models.Model):
     )
 
     machine_set: models.Manager["Machine"]
+    bmcs: "RelatedManager[BMC]"
 
     netbox_id: "models.PositiveIntegerField[int, int]" = models.PositiveIntegerField(
         verbose_name="NetBox ID",
@@ -296,3 +299,36 @@ class Enclosure(models.Model):
                 netbox_device_type_id
             )
         self.save()
+        self.import_netbox_bmcs()
+
+    def shares_netbox_device_with_machine(self) -> bool:
+        """
+        Return whether the NetBox device of the enclosure is also the device of one of its machines.
+
+        This is the case for a single server, which NetBox knows only as one device.
+        """
+        if self.netbox_id == 0:
+            return False
+        return self.machine_set.filter(netbox_id=self.netbox_id).exists()
+
+    def import_netbox_bmcs(self) -> None:
+        """
+        Create or update the BMCs of the enclosure from the management interfaces of its NetBox device.
+        """
+        if self.is_virtual:
+            logger.info(
+                "Skipped importing BMCs of enclosure %s because it is virtual.",
+                self.name,
+            )
+            return
+        if self.shares_netbox_device_with_machine():
+            logger.info(
+                "Skipped importing BMCs of enclosure %s because its NetBox device is the device of one of its "
+                "machines, which import the management interfaces.",
+                self.name,
+            )
+            return
+        import_netbox_bmcs(
+            Netbox.get_instance().check_interface_mgmt_by_id(self.netbox_id),
+            enclosure=self,
+        )

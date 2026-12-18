@@ -200,6 +200,106 @@ The datestampt when the interface was last fetched from NetBox.
 BMC description
 ###############
 
+A machine can have several Baseboard Management Controllers (BMCs), e.g. PowerPC machines with two service processors.
+BMCs are listed in the "Management Interfaces" section of the "Network Interfaces" tab of a machine. Superusers can add
+further BMCs with the "+" button there.
+
+Adding, editing and deleting BMCs, in the web frontend as well as with the ``ADD bmc``/``EDIT bmc``/``DELETE bmc`` API
+commands, is restricted to superusers, because a BMC determines where power actions and their credentials are sent to.
+
+``ADD bmc <fqdn>`` adds a BMC to a machine. ``ADD enclosurebmc <name>`` adds a BMC to the enclosure of that name in the
+same way, with the same form and the same superuser restriction. ``EDIT bmc <id>`` and ``DELETE bmc <fqdn>`` work for
+the BMCs of machines and of enclosures; the owner of an existing BMC can't be changed. ``INFO enclosure <name>`` lists
+the BMCs of an enclosure, the primary BMC first, with masked passwords.
+
+Machine and enclosure BMCs
+==========================
+
+A BMC belongs either to a machine or to an enclosure (see :doc:`systems_and_enclosures`). Enclosure BMCs are meant for
+hardware where one management controller serves several machines, for example the service processors (FSPs) of an IBM
+Power frame whose LPARs are the machines.
+
+The effective BMCs of a machine are its own BMCs if it has at least one. Only a machine without own BMC uses the BMCs
+of its enclosure, and only if its system has "Allow BMC" set (for IBM Power LPARs enable it on the "LPAR PowerPC"
+system). There is no fallback at runtime: an unreachable own BMC doesn't make the enclosure BMC take over.
+
+Remote power and the IPMI serial console (including the deactivation of SOL sessions) only use the own primary BMC of
+the machine. An enclosure BMC would switch the power of the whole frame or open the console of the frame, so a BMC
+fence agent or an IPMI serial console type is rejected for a machine that only has enclosure BMCs.
+
+s390x machines have no BMC in Orthos 2: power goes through hypervisor fence agents (for example ``fence_zvm_suse`` or
+the LPAR fence agent) and the console uses the "s390" serial console type, so shared BMCs don't apply to them.
+
+Primary
+=======
+
+Exactly one BMC of a machine is the primary one, and the same applies to the BMCs of an enclosure. The first BMC of a
+machine or enclosure becomes the primary BMC automatically. Use the "Make primary" button (or the ``primary`` flag of
+the ``ADD bmc``/``ADD enclosurebmc``/``EDIT bmc`` API commands) to promote another BMC; the previous primary BMC is
+demoted. When the primary BMC is deleted, the oldest remaining BMC becomes primary.
+
+Remote power and the IPMI serial console only use the own primary BMC of the machine. In serial console types it is
+available as the template variable ``bmc``.
+
+``machine.bmc`` and the ``bmc``/``bmc_*`` fields of the API return the primary effective BMC: the own primary BMC of
+the machine or, for a machine without own BMC, the primary BMC of its enclosure. All effective BMCs are listed in the
+``bmcs`` field of the API.
+
+Adding, editing or deleting a BMC of a machine and making it primary, in the web frontend, with the API or by a NetBox
+import, update the Cobbler system and the serial console configuration of the machine automatically.
+
+Cobbler
+=======
+
+A BMC that only one machine uses is added to the Cobbler system of that machine as an own network interface of type
+``bmc``. The primary effective BMC is named ``<fqdn>-bmc``, additional BMCs ``<fqdn>-bmc-<id>``. BMC interfaces in
+Cobbler that don't belong to an effective BMC of the machine anymore are removed on the next Cobbler update of the
+machine.
+
+.. _shared-bmcs:
+
+Shared BMCs
+===========
+
+An enclosure BMC is shared while two or more active machines of the same Cobbler server use it (counted over all
+domains that the Cobbler server serves). Cobbler rejects the same MAC address, IP address or host name on several
+systems, so a shared BMC is written as a dedicated Cobbler system of its own:
+
+* name: the FQDN of the BMC
+* comment: ``Shared BMC managed by Orthos 2``
+* netboot disabled
+* image: the image named by the server configuration ``cobbler.bmc.placeholder.image``
+* one network interface ``<bmc-fqdn>-bmc`` of type ``bmc`` with the MAC address, DNS name and IP addresses of the BMC
+
+The dedicated system gets a DHCP entry like every other BMC interface, but it never netboots. ``cobbler-http-sd``
+discovers it like any other BMC.
+
+Orthos 2 converts between both representations whenever the number of machines that use a BMC changes: a BMC is added,
+changed, moved or deleted; a machine is added to or removed from the enclosure, activated or deactivated, or moved to
+another system or domain; a machine gets or loses its own BMC. The dedicated system is removed before the BMC becomes
+an interface of its single remaining user again, and the interfaces are removed before the dedicated system is created.
+Inactive machines don't use enclosure BMCs, so their Cobbler systems lose the enclosure BMC interface. Dedicated systems
+of BMCs that aren't shared anymore (only systems with exactly the comment above) are removed on every Cobbler server,
+also when the enclosure or all its machines were deleted. A Cobbler regeneration does the same, and Cobbler pruning
+keeps the dedicated systems of shared BMCs.
+
+If ``cobbler.bmc.placeholder.image`` is empty or the image doesn't exist on the Cobbler server, shared BMCs aren't
+written to that Cobbler server at all and an error is logged.
+
+The placeholder image is managed like all other Orthos 2 profiles and images, for example with the Terraform provider
+for Cobbler:
+
+.. code-block:: terraform
+
+    resource "cobbler_image" "orthos2_bmc_placeholder" {
+      name       = "orthos2-bmc-placeholder"
+      file       = "/dev/null" # never booted; Cobbler only checks the path format
+      image_type = "direct"
+      comment    = "Placeholder for shared BMCs managed by Orthos 2"
+    }
+
+Then set the server configuration ``cobbler.bmc.placeholder.image`` to ``orthos2-bmc-placeholder``.
+
 FQDN (required)
 ===============
 
@@ -208,7 +308,8 @@ The fully qualified domain name of the Baseboard Management Controller (BMC).
 MAC Address (required)
 ======================
 
-The physical address of the network interface of the BMC.
+The physical address of the network interface of the BMC. BMCs are matched by their MAC address when they are fetched
+from NetBox.
 
 Username (optional)
 ===================
@@ -290,12 +391,6 @@ Comment
 =======
 
 Free-text comment for this serial console configuration.
-
-BMC description
-###############
-
-Adding, editing and deleting BMCs, in the web frontend as well as with the ``ADD bmc``/``EDIT bmc``/``DELETE bmc`` API
-commands, is restricted to superusers, because a BMC determines where power actions and their credentials are sent to.
 
 REMOTE POWER description
 ########################

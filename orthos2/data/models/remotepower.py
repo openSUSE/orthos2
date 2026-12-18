@@ -116,6 +116,16 @@ class RemotePower(models.Model):
         """Validate the port format against the fence agent currently in effect."""
         if self.machine_id is None:  # type: ignore[attr-defined]
             return
+        if (
+            self.fence_agent is not None
+            and self.fence_agent.device == "bmc"
+            and self.machine.own_bmc is None
+            and self.machine.has_bmc()
+        ):
+            raise ValidationError(
+                "Remote power needs a BMC of the machine itself; "
+                "enclosure BMCs can't be used."
+            )
         try:
             fence = self.get_remotepower_fence()
         except ValueError:
@@ -159,8 +169,9 @@ class RemotePower(models.Model):
             else:
                 errors.append(ValidationError("Please provide a remote power device!"))
         elif fence.device == "bmc":
-            if self.machine.bmc:
-                self.fence_agent = self.machine.bmc.fence_agent
+            bmc = self.machine.own_bmc
+            if bmc is not None:
+                self.fence_agent = bmc.fence_agent
                 self.remote_power_device = None
             else:
                 errors.append(
@@ -203,8 +214,9 @@ class RemotePower(models.Model):
             return self.fence_agent
         if self.remote_power_device:
             return self.remote_power_device.fence_agent
-        if self.machine.has_bmc():
-            return self.machine.bmc.fence_agent
+        bmc = self.machine.own_bmc
+        if bmc is not None:
+            return bmc.fence_agent
         raise ValueError("No fence agent set for remote power object. Invalid state!")
 
     @property
@@ -299,8 +311,11 @@ class RemotePower(models.Model):
         if not fence:
             raise ValueError("No fence agent set for remote power object")
         if fence.device == "bmc":
-            username = self.machine.bmc.username
-            password = self.machine.bmc.password
+            bmc = self.machine.own_bmc
+            if bmc is None:
+                raise ValueError("No BMC set for this machine")
+            username = bmc.username
+            password = bmc.password
             if password and not username:
                 return "", password
         elif fence.device == "rpowerdevice":
@@ -329,7 +344,10 @@ class RemotePower(models.Model):
     def get_power_address(self) -> Optional[str]:
         fence = self.get_remotepower_fence()
         if fence.device == "bmc":
-            return self.machine.bmc.fqdn
+            bmc = self.machine.own_bmc
+            if bmc is None:
+                raise ValueError("No BMC set for this machine")
+            return bmc.fqdn
         if fence.device == "rpowerdevice":
             if self.remote_power_device is None:
                 raise ValueError("No remote power device set for this machine")

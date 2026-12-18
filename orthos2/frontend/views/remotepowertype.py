@@ -37,7 +37,7 @@ class RemotePowerTypeListView(SuperuserRequiredMixin, ListView):
         # RemotePowerType is used by three reverse relations (RemotePowerDevice,
         # BMC, RemotePower) depending on `device`, but they aren't independent:
         # RemotePower.save() mirrors remote_power_device.fence_agent (for
-        # "rpowerdevice") or machine.bmc.fence_agent (for "bmc") onto its own
+        # "rpowerdevice") or machine.own_bmc.fence_agent (for "bmc") onto its own
         # fence_agent field, so summing all three would double-count any machine
         # that has both a RemotePowerDevice/BMC and an explicit RemotePower row.
         # Only "hypervisor" has no other model backing it, so RemotePower.fence_agent
@@ -147,16 +147,27 @@ def remotepowertype_devices(request: HttpRequest, id: int) -> HttpResponse:
     if remotepowertype.device == "bmc":
         for bmc in (
             BMC.objects.filter(fence_agent=remotepowertype)
-            .select_related("machine")
-            .order_by("machine__fqdn")
+            .select_related("machine", "enclosure")
+            .order_by("machine__fqdn", "enclosure__name")
         ):
-            devices.append(
-                {
-                    "label": bmc.machine.fqdn,
-                    "url": reverse("frontend:detail", args=[bmc.machine.pk]),
-                    "netbox_id": bmc.machine.netbox_id,
-                }
-            )
+            if bmc.machine is not None:
+                devices.append(
+                    {
+                        "label": bmc.machine.fqdn,
+                        "url": reverse("frontend:detail", args=[bmc.machine.pk]),
+                        "netbox_id": bmc.machine.netbox_id,
+                    }
+                )
+            elif bmc.enclosure is not None:
+                devices.append(
+                    {
+                        "label": bmc.enclosure.name,
+                        "url": reverse(
+                            "frontend:enclosure_detail", args=[bmc.enclosure.pk]
+                        ),
+                        "netbox_id": bmc.enclosure.netbox_id,
+                    }
+                )
     elif remotepowertype.device == "hypervisor":
         for remotepower in (
             RemotePower.objects.filter(fence_agent=remotepowertype)

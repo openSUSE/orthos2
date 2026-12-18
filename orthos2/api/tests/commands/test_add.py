@@ -3,6 +3,7 @@ This test module verifies the functionality of "/<model>/add/".
 """
 
 import json
+from typing import Any
 
 from django.contrib.auth.models import User
 from django.urls import reverse  # type: ignore
@@ -10,7 +11,14 @@ from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from orthos2.data.models import BMC, Machine, RemotePowerDevice, ServerConfig, System
+from orthos2.data.models import (
+    BMC,
+    Enclosure,
+    Machine,
+    RemotePowerDevice,
+    ServerConfig,
+    System,
+)
 from orthos2.data.models.remotepowertype import RemotePowerType
 
 
@@ -78,6 +86,48 @@ class AddBMCTest(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(BMC.objects.count(), 1)
 
+    def _post_bmc(self, fqdn: str, mac: str, **extra: object) -> None:
+        agent = RemotePowerType.objects.get(name="ipmilanplus")
+        url = reverse("api:bmc_add_post", kwargs={"fqdn": "test.testing.suse.de"})
+        form = {
+            "fqdn": fqdn,
+            "mac": mac,
+            "username": "",
+            "password": "",
+            "fence_agent": agent.id,
+        }
+        form.update(extra)
+        response = self.client.post(url, {"form": form}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()["header"]["type"], "MESSAGE")
+        self.assertEqual(response.json()["data"]["message"], "Ok.")
+
+    def test_add_second_bmc_post(self) -> None:
+        """
+        A machine can get a second BMC, which is not primary by default.
+        """
+        # Act
+        self._post_bmc("bmc1.testing.suse.de", "aa:bb:cc:dd:ee:01")
+        self._post_bmc("bmc2.testing.suse.de", "aa:bb:cc:dd:ee:02")
+
+        # Assert
+        machine = Machine.objects.get(fqdn="test.testing.suse.de")
+        self.assertEqual(machine.bmcs.count(), 2)
+        self.assertTrue(BMC.objects.get(fqdn="bmc1.testing.suse.de").primary)
+        self.assertFalse(BMC.objects.get(fqdn="bmc2.testing.suse.de").primary)
+
+    def test_add_bmc_post_as_primary(self) -> None:
+        """
+        Adding a BMC with "primary" set demotes the previous primary BMC.
+        """
+        # Act
+        self._post_bmc("bmc1.testing.suse.de", "aa:bb:cc:dd:ee:01")
+        self._post_bmc("bmc2.testing.suse.de", "aa:bb:cc:dd:ee:02", primary=True)
+
+        # Assert
+        self.assertFalse(BMC.objects.get(fqdn="bmc1.testing.suse.de").primary)
+        self.assertTrue(BMC.objects.get(fqdn="bmc2.testing.suse.de").primary)
+
 
 class AddBMCPermissionTest(APITestCase):
     """Only superusers may add BMCs: a BMC controls where power actions and credentials are sent to."""
@@ -119,6 +169,7 @@ class AddBMCPermissionTest(APITestCase):
                 "username": "",
                 "password": "",
                 "fence_agent": agent.id,
+                "primary": True,
             }
         }
 
@@ -241,3 +292,95 @@ class AddRemotePowerDeviceTest(APITestCase):
         device = RemotePowerDevice.objects.get(fqdn="new-rpd.example.our-org.tld")
         self.assertEqual(device.domain.name, "example.our-org.tld")
         self.assertEqual(device.architecture_id, 1)
+
+
+class AddEnclosureBMCTest(APITestCase):
+    """
+    Test the routes that add a BMC to an enclosure.
+    """
+
+    fixtures = ["orthos2/api/fixtures/commands/add_bmc_post.json"]
+
+    def setUp(self) -> None:
+        self.superuser = User.objects.create_superuser(
+            username="superuser", email="super@orthos2.test", password="12345"
+        )
+        self.regular_user = User.objects.create_user(
+            username="user", email="user@orthos2.test", password="12345"
+        )
+        self.enclosure = Enclosure.objects.create(name="AcmeEnclosure")
+        self.agent = RemotePowerType.objects.get(name="ipmilanplus")
+
+    def _auth(self, user: User) -> None:
+        token, _ = Token.objects.get_or_create(user=user)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+
+    def _post(self, name: str, fqdn: str, mac: str, **extra: object) -> Any:
+        form = {
+            "fqdn": fqdn,
+            "mac": mac,
+            "username": "",
+            "password": "",
+            "fence_agent": self.agent.id,
+        }
+        form.update(extra)
+        url = reverse("api:enclosurebmc_add_post", kwargs={"name": name})
+        return self.client.post(url, {"form": form}, format="json")
+
+    def test_add_enclosure_bmc_superuser(self) -> None:
+        self._auth(self.superuser)
+
+        response = self._post(
+            "AcmeEnclosure", "fsp1.testing.suse.de", "aa:bb:cc:dd:ee:11"
+        )
+        self._post("AcmeEnclosure", "fsp2.testing.suse.de", "aa:bb:cc:dd:ee:12")
+
+        self.assertEqual(response.json()["data"]["message"], "Ok.")
+        bmc = BMC.objects.get(fqdn="fsp1.testing.suse.de")
+        self.assertEqual(bmc.enclosure, self.enclosure)
+        self.assertIsNone(bmc.machine)
+        self.assertTrue(bmc.primary)
+        self.assertFalse(BMC.objects.get(fqdn="fsp2.testing.suse.de").primary)
+
+    def test_add_enclosure_bmc_get_returns_form(self) -> None:
+        self._auth(self.superuser)
+
+        response = self.client.get(
+            reverse("api:enclosurebmc_add_get"), {"name": "AcmeEnclosure"}
+        )
+
+        data = response.json()
+        self.assertEqual(data["header"]["type"], "INPUT")
+        self.assertEqual(data["data"]["fqdn"]["type"], "STRING")
+
+    def test_add_enclosure_bmc_non_superuser_rejected(self) -> None:
+        self._auth(self.regular_user)
+
+        get_response = self.client.get(
+            reverse("api:enclosurebmc_add_get"), {"name": "AcmeEnclosure"}
+        )
+        post_response = self._post(
+            "AcmeEnclosure", "fsp1.testing.suse.de", "aa:bb:cc:dd:ee:11"
+        )
+
+        for response in (get_response, post_response):
+            self.assertEqual(response.json()["header"]["type"], "MESSAGE")
+            self.assertIn("superuser", response.json()["data"]["message"].lower())
+        self.assertFalse(BMC.objects.exists())
+
+    def test_add_enclosure_bmc_unknown_enclosure(self) -> None:
+        self._auth(self.superuser)
+
+        get_response = self.client.get(
+            reverse("api:enclosurebmc_add_get"), {"name": "Missing"}
+        )
+        post_response = self._post(
+            "Missing", "fsp1.testing.suse.de", "aa:bb:cc:dd:ee:11"
+        )
+
+        for response in (get_response, post_response):
+            self.assertEqual(
+                response.json()["data"]["message"],
+                "Enclosure 'Missing' does not exist!",
+            )
+        self.assertFalse(BMC.objects.exists())

@@ -510,7 +510,11 @@ class DeleteSerialConsoleAPIForm(forms.Form, BaseAPIForm):
 class BMCAPIForm(forms.Form, BaseAPIForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         machine = kwargs.pop("machine", None)
+        enclosure = kwargs.pop("enclosure", None)
+        if machine is not None and enclosure is not None:
+            raise ValueError("A BMC belongs to either a machine or an enclosure.")
         self.machine = machine
+        self.enclosure = enclosure
 
         super().__init__(*args, **kwargs)
         self._query_fields = (
@@ -521,6 +525,7 @@ class BMCAPIForm(forms.Form, BaseAPIForm):
             "fence_agent",
             "ip_address_v4",
             "ip_address_v6",
+            "primary",
         )
 
     username = forms.CharField(
@@ -553,14 +558,19 @@ class BMCAPIForm(forms.Form, BaseAPIForm):
     ip_address_v6 = forms.GenericIPAddressField(
         label="IPv6 address", protocol="IPv6", required=False
     )
+    primary = forms.BooleanField(
+        label="Primary BMC (demotes the current primary BMC)",
+        required=False,
+        initial=False,
+    )
 
     def clean(self) -> Optional[Dict[str, Any]]:
         """Validate the resulting BMC against the model's business rules."""
         cleaned_data = super().clean()
         if cleaned_data is None:
             return None
-        bmc = BMC(machine=self.machine, **cleaned_data)
-        bmc.clean()
+        bmc = BMC(machine=self.machine, enclosure=self.enclosure, **cleaned_data)
+        bmc.clean_content()
         # A BMC saves directly, bypassing Machine.save()'s own "{system} systems
         # cannot use a BMC" check - without this, a disallowed BMC could be
         # attached here and then permanently block every future save() of the
@@ -577,7 +587,7 @@ class BMCAPIForm(forms.Form, BaseAPIForm):
             )
         return cleaned_data
 
-    def get_order(self) -> Tuple[str, str, str, str, str, str, str]:
+    def get_order(self) -> Tuple[str, str, str, str, str, str, str, str]:
         """Return input order."""
         return self._query_fields
 

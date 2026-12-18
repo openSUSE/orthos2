@@ -153,6 +153,18 @@ Example:
                 "bmc_username",
                 "bmc_password",
                 [
+                    "bmcs",
+                    [
+                        "fqdn",
+                        "mac",
+                        "primary",
+                        "owner",
+                        "fence_agent",
+                        "username",
+                        "password",
+                    ],
+                ],
+                [
                     "installations",
                     [
                         "distribution",

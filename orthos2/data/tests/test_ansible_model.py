@@ -25,8 +25,7 @@ class AnsibleScanResultModelTest(TestCase):
         # Remove BMC from test machines to avoid "BareMetal systems cannot use a BMC" error
         # when apply_to_machine() calls machine.save()
         for machine in Machine.objects.all():
-            if hasattr(machine, "bmc"):
-                machine.bmc.delete()
+            machine.bmcs.all().delete()
 
     def _get_minimal_facts(self) -> Dict[str, Any]:
         """Get minimal facts that won't cause NOT NULL violations."""

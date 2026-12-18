@@ -68,10 +68,14 @@ class NetboxFetchBMC(Task):
         """
         Executes the task.
         """
-        logger.info("Fetching information from Netbox API for all machines.")
+        logger.info("Fetching information from Netbox API for all BMCs.")
         for bmc in BMC.objects.all():
             logger.debug('Fetching bmc "%s" - Start', bmc.mac)
-            bmc.fetch_netbox()
+            try:
+                bmc.fetch_netbox()
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception('Fetching bmc "%s" failed', bmc.mac)
+                continue
             logger.debug('Fetching bmc "%s" - End', bmc.mac)
 
 
@@ -174,8 +178,8 @@ class NetboxFetchFullMachine(Task):
             raise ValueError("Requested machine doesn't exist!") from err
         machine.enclosure.fetch_netbox()
         machine.fetch_netbox()
-        if machine.has_bmc():
-            machine.bmc.fetch_netbox()
+        for bmc in machine.bmcs.all():
+            bmc.fetch_netbox()
         for intf in machine.networkinterfaces.all():
             intf.fetch_netbox()
         # The journal is mirrored last so a NetBox error there can't keep the machine data above from being updated.
@@ -206,6 +210,11 @@ class NetboxFetchFullEnclosure(Task):
         except ObjectDoesNotExist as err:
             raise ValueError("Requested machine doesn't exist!") from err
         enclosure.fetch_netbox()
+        for bmc in enclosure.bmcs.all():
+            try:
+                bmc.fetch_netbox()
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception('Fetching bmc "%s" failed', bmc.mac)
 
 
 class NetboxFetchFullManufacturer(Task):
@@ -284,8 +293,8 @@ class NetboxCompareFullMachine(Task):
             raise ValueError("Requested machine doesn't exist!") from err
         machine.enclosure.compare_netbox()
         machine.compare_netbox()
-        if machine.has_bmc():
-            machine.bmc.compare_netbox()
+        for bmc in machine.bmcs.all():
+            bmc.compare_netbox()
         for intf in machine.networkinterfaces.all():
             intf.compare_netbox()
 
@@ -314,6 +323,11 @@ class NetboxCompareEnclosure(Task):
         except ObjectDoesNotExist as err:
             raise ValueError("Requested enclosure doesn't exist!") from err
         enclosure.compare_netbox()
+        for bmc in enclosure.bmcs.all():
+            try:
+                bmc.compare_netbox()
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception('Comparing bmc "%s" failed', bmc.mac)
 
 
 class NetboxCompareManufacturer(Task):

@@ -1,8 +1,20 @@
+import json
+from typing import Set
 from unittest import mock
 
 from django.test import TestCase
 
-from orthos2.data.models import Domain, Machine, RemotePowerDevice, ServerConfig
+from orthos2.data.models import (
+    BMC,
+    Domain,
+    Enclosure,
+    Machine,
+    RemotePowerDevice,
+    RemotePowerType,
+    ServerConfig,
+    System,
+)
+from orthos2.taskmanager.models import SingleTask
 from orthos2.utils.cobbler import CobblerServer
 
 
@@ -176,8 +188,7 @@ class MachineDomainChangeSignalTests(TestCase):
         # doesn't allow one (Machine.save() enforces this), which would otherwise
         # block every save() below - irrelevant to what's being tested here.
         machine = Machine.objects.get(fqdn="testsys.orthos2.test")
-        if machine.has_bmc():
-            machine.bmc.delete()
+        machine.bmcs.all().delete()
 
     def test_domain_change_skips_signals_when_new_domain_cobbler_server_is_self(
         self,
@@ -285,3 +296,153 @@ class MachineDomainChangeSignalTests(TestCase):
             for arg in mock_logger.warning.call_args.args
         )
         self.assertTrue(fqdn_in_args)
+
+
+class EnclosureBMCSyncSignalTests(TestCase):
+    """
+    Every change that alters the number of machines that use an enclosure BMC enqueues "SyncEnclosureBMCs".
+    """
+
+    fixtures = [
+        "orthos2/utils/tests/fixtures/machines.json",
+        "orthos2/data/fixtures/tests/test_serverconfig_domainending.json",
+    ]
+
+    def setUp(self) -> None:
+        System.objects.filter(name="BareMetal").update(allowBMC=True)
+        self.fence_agent = RemotePowerType.objects.get(name="ipmilanplus")
+        self.enclosure = Enclosure.objects.get(name="test")
+        self.machine = Machine.objects.get(fqdn="testsys.orthos2.test")
+        BMC.objects.filter(machine__isnull=False).delete()
+        SingleTask.objects.all().delete()
+
+    def _enclosure_bmc(self, enclosure: Enclosure, suffix: str) -> BMC:
+        return BMC.objects.create(
+            enclosure=enclosure,
+            fqdn=f"fsp-{suffix}.orthos2.test",
+            mac=f"AA:BB:CC:EE:00:{suffix}",
+            fence_agent=self.fence_agent,
+        )
+
+    def _synced_enclosures(self) -> Set[int]:
+        return {
+            json.loads(task.arguments)[0][0]
+            for task in SingleTask.objects.filter(name="SyncEnclosureBMCs")
+        }
+
+    def test_enclosure_bmc_save_enqueues_sync(self) -> None:
+        bmc = self._enclosure_bmc(self.enclosure, "01")
+        self.assertEqual(self._synced_enclosures(), {self.enclosure.pk})
+
+        SingleTask.objects.all().delete()
+        bmc.ip_address_v4 = "192.0.2.99"
+        bmc.save()
+
+        self.assertEqual(self._synced_enclosures(), {self.enclosure.pk})
+
+    def test_enclosure_bmc_delete_enqueues_sync(self) -> None:
+        bmc = self._enclosure_bmc(self.enclosure, "01")
+        SingleTask.objects.all().delete()
+
+        bmc.delete()
+
+        self.assertEqual(self._synced_enclosures(), {self.enclosure.pk})
+
+    def test_enclosure_bmc_moved_enqueues_sync_for_old_and_new(self) -> None:
+        other = Enclosure.objects.create(name="other")
+        bmc = self._enclosure_bmc(self.enclosure, "01")
+        SingleTask.objects.all().delete()
+
+        bmc = BMC.objects.get(pk=bmc.pk)
+        bmc.enclosure = other
+        bmc.primary = True
+        bmc.save()
+
+        self.assertEqual(self._synced_enclosures(), {self.enclosure.pk, other.pk})
+
+    def test_machine_enclosure_change_enqueues_sync_for_old_and_new(self) -> None:
+        other = Enclosure.objects.create(name="other")
+        self._enclosure_bmc(self.enclosure, "01")
+        self._enclosure_bmc(other, "02")
+        SingleTask.objects.all().delete()
+
+        machine = Machine.objects.get(pk=self.machine.pk)
+        machine.enclosure = other
+        machine.save()
+
+        self.assertEqual(self._synced_enclosures(), {self.enclosure.pk, other.pk})
+
+    def test_machine_active_change_enqueues_sync(self) -> None:
+        self._enclosure_bmc(self.enclosure, "01")
+        SingleTask.objects.all().delete()
+
+        machine = Machine.objects.get(pk=self.machine.pk)
+        machine.active = False
+        machine.save()
+
+        self.assertEqual(self._synced_enclosures(), {self.enclosure.pk})
+
+    def test_machine_change_without_enclosure_bmcs_enqueues_nothing(self) -> None:
+        other = Enclosure.objects.create(name="other")
+
+        machine = Machine.objects.get(pk=self.machine.pk)
+        machine.enclosure = other
+        machine.save()
+
+        self.assertEqual(self._synced_enclosures(), set())
+
+    def test_unrelated_machine_change_enqueues_nothing(self) -> None:
+        self._enclosure_bmc(self.enclosure, "01")
+        SingleTask.objects.all().delete()
+
+        machine = Machine.objects.get(pk=self.machine.pk)
+        machine.comment = "changed"
+        machine.save()
+
+        self.assertEqual(self._synced_enclosures(), set())
+
+    def test_own_bmc_added_enqueues_sync_for_enclosure(self) -> None:
+        self._enclosure_bmc(self.enclosure, "01")
+        SingleTask.objects.all().delete()
+
+        BMC.objects.create(
+            machine=self.machine,
+            fqdn="testsys-sp.orthos2.test",
+            mac="AA:BB:CC:DD:00:01",
+            fence_agent=self.fence_agent,
+        )
+
+        self.assertEqual(self._synced_enclosures(), {self.enclosure.pk})
+
+    def test_own_bmc_deleted_enqueues_sync_for_enclosure(self) -> None:
+        self._enclosure_bmc(self.enclosure, "01")
+        own = BMC.objects.create(
+            machine=self.machine,
+            fqdn="testsys-sp.orthos2.test",
+            mac="AA:BB:CC:DD:00:01",
+            fence_agent=self.fence_agent,
+        )
+        SingleTask.objects.all().delete()
+
+        own.delete()
+
+        self.assertEqual(self._synced_enclosures(), {self.enclosure.pk})
+
+    def test_machine_delete_enqueues_sync(self) -> None:
+        self._enclosure_bmc(self.enclosure, "01")
+        SingleTask.objects.all().delete()
+
+        self.machine.delete()
+
+        self.assertEqual(self._synced_enclosures(), {self.enclosure.pk})
+
+    def test_enclosure_delete_enqueues_sync(self) -> None:
+        self._enclosure_bmc(self.enclosure, "01")
+        SingleTask.objects.all().delete()
+
+        enclosure_pk = self.enclosure.pk
+
+        with mock.patch("orthos2.data.signals.CobblerServer"):
+            self.enclosure.delete()
+
+        self.assertEqual(self._synced_enclosures(), {enclosure_pk})

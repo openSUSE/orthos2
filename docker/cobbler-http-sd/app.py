@@ -4,17 +4,18 @@ Prometheus HTTP service discovery (https://prometheus.io/docs/prometheus/latest/
 adapter for Cobbler. Replaces the old one-off `configgen.py` script (which wrote a static
 target list into git) with a long-running service that queries the configured Cobbler
 servers' `get_network_interfaces()` XML-RPC on demand (short-TTL cached) and returns the
-current set of targets - both the `default` (host) and `bmc` interface of every system - as
+current set of targets - both the `default` (host) and all `bmc` interfaces of every system - as
 valid Prometheus HTTP SD groups.
 
 Requires Cobbler >=4.0.0, where interfaces are separate items named `<fqdn>-default`/
 `<fqdn>-bmc` (see `orthos2/utils/cobbler.py`) with nested `dns.name`/`ipv4.address`/
-`ipv6.address` fields.
+`ipv6.address` fields. Additional BMCs of a machine are named `<fqdn>-bmc-<n>`.
 """
 
 import json
 import logging
 import os
+import re
 import threading
 import time
 import xmlrpc.client  # nosec: B411
@@ -31,6 +32,26 @@ CACHE_TTL_SECONDS = float(os.environ.get("CACHE_TTL_SECONDS", "300"))
 LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "8080"))
 
 KNOWN_INTERFACE_ROLE_SUFFIXES = {"-default": "default", "-bmc": "bmc"}
+# Additional BMCs of a machine are named "<fqdn>-bmc-<n>" by Orthos 2.
+ADDITIONAL_BMC_NAME_PATTERN = re.compile(r"-bmc-\d+$")
+
+
+def interface_role(name: str) -> Optional[str]:
+    """
+    Return the role (`default`/`bmc`) of a Cobbler interface based on its name.
+
+    Interfaces that aren't managed by Orthos 2 have no role (None).
+    """
+    if ADDITIONAL_BMC_NAME_PATTERN.search(name):
+        return "bmc"
+    return next(
+        (
+            role
+            for suffix, role in KNOWN_INTERFACE_ROLE_SUFFIXES.items()
+            if name.endswith(suffix)
+        ),
+        None,
+    )
 
 
 def load_server_config(path: str) -> List[Dict[str, str]]:
@@ -87,15 +108,7 @@ def build_sd_groups(servers: List[Dict[str, str]]) -> List[Dict[str, Any]]:
             continue
 
         for interface in interfaces:
-            name = interface.get("name", "")
-            role = next(
-                (
-                    role
-                    for suffix, role in KNOWN_INTERFACE_ROLE_SUFFIXES.items()
-                    if name.endswith(suffix)
-                ),
-                None,
-            )
+            role = interface_role(interface.get("name", ""))
             if role is None:
                 continue
 

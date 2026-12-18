@@ -1,6 +1,15 @@
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 
-from orthos2.data.models import BMC, Machine, SerialConsole, ServerConfig
+from orthos2.data.models import (
+    BMC,
+    Enclosure,
+    Machine,
+    RemotePowerType,
+    SerialConsole,
+    ServerConfig,
+    System,
+)
 from orthos2.data.models.serialconsole import resolve_ipmi_credentials, screenrc_quote
 
 
@@ -171,3 +180,106 @@ class SerialConsoleCommandRecordTests(TestCase):
 
         # Assert
         self.assertIn("-L ipmitool -U admin -P 'a b' sol activate", record)
+
+
+class SerialConsoleEnclosureBMCTests(TestCase):
+    """
+    IPMI serial consoles never use a BMC of the enclosure.
+    """
+
+    fixtures = [
+        "orthos2/utils/tests/fixtures/machines.json",
+        "orthos2/data/fixtures/tests/test_serverconfig_domainending.json",
+    ]
+
+    def test_ipmi_serial_console_rejects_enclosure_bmc(self) -> None:
+        # Arrange
+        System.objects.filter(name="BareMetal").update(allowBMC=True)
+        machine = Machine.objects.get(pk=2)
+        machine.bmcs.all().delete()
+        BMC.objects.create(
+            enclosure=Enclosure.objects.get(name="test"),
+            fqdn="fsp-01.orthos2.test",
+            mac="AA:BB:CC:EE:00:01",
+            fence_agent=RemotePowerType.objects.get(name="ipmilanplus"),
+        )
+        serialconsole = Machine.objects.get(pk=2).serialconsole
+
+        # Act / Assert
+        with self.assertRaises(ValidationError) as context:
+            serialconsole.clean()
+        self.assertEqual(
+            context.exception.messages,
+            [
+                "IPMI serial consoles need a BMC of the machine itself; enclosure BMCs can't be used."
+            ],
+        )
+
+    def test_deactivate_sol_returns_false_for_enclosure_bmc(self) -> None:
+        # Arrange
+        System.objects.filter(name="BareMetal").update(allowBMC=True)
+        machine = Machine.objects.get(pk=2)
+        machine.fqdn_domain.__class__.objects.filter(pk=machine.fqdn_domain.pk).update(
+            cscreen_server=machine
+        )
+        machine.bmcs.all().delete()
+        BMC.objects.create(
+            enclosure=Enclosure.objects.get(name="test"),
+            fqdn="fsp-01.orthos2.test",
+            mac="AA:BB:CC:EE:00:01",
+            fence_agent=RemotePowerType.objects.get(name="ipmilanplus"),
+        )
+
+        # Act
+        result = Machine.objects.get(pk=2).deactivate_sol()
+
+        # Assert
+        self.assertFalse(result)
+
+    def test_ipmi_command_record_skips_enclosure_bmc(self) -> None:
+        # Arrange
+        System.objects.filter(name="BareMetal").update(allowBMC=True)
+        machine = Machine.objects.get(pk=2)
+        machine.bmcs.all().delete()
+        BMC.objects.create(
+            enclosure=Enclosure.objects.get(name="test"),
+            fqdn="fsp-01.orthos2.test",
+            mac="AA:BB:CC:EE:00:01",
+            fence_agent=RemotePowerType.objects.get(name="ipmilanplus"),
+        )
+        serialconsole = Machine.objects.get(pk=2).serialconsole
+
+        # Act
+        record = str(serialconsole.get_command_record())
+
+        # Assert
+        self.assertEqual(
+            record,
+            f"# {machine.hostname}: no IPMI serial console, "
+            "the machine has no BMC of its own",
+        )
+        self.assertNotIn("fsp-01", record)
+        self.assertNotIn("sol activate", record)
+
+    def test_ipmi_command_record_without_any_bmc(self) -> None:
+        # Arrange
+        machine = Machine.objects.get(pk=2)
+        machine.bmcs.all().delete()
+        serialconsole = Machine.objects.get(pk=2).serialconsole
+
+        # Act
+        record = str(serialconsole.get_command_record())
+
+        # Assert
+        self.assertEqual(
+            record,
+            f"# {machine.hostname}: no IPMI serial console, "
+            "the machine has no BMC of its own",
+        )
+
+    def test_clean_without_machine_does_not_fail(self) -> None:
+        serialconsole = SerialConsole(
+            stype=Machine.objects.get(pk=2).serialconsole.stype
+        )
+
+        serialconsole.clean()

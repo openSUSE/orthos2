@@ -176,6 +176,21 @@ A value of 1 might end up in console=ttyS1 kernel command line paramter.""",
         if not hasattr(self, "stype"):
             return
 
+        if self.machine_id is None:  # type: ignore[attr-defined]
+            return
+
+        if (
+            self.stype.has_ipmi_sol
+            and self.machine.own_bmc is None
+            and self.machine.has_bmc()
+        ):
+            errors.append(
+                ValidationError(
+                    "IPMI serial consoles need a BMC of the machine itself; "
+                    "enclosure BMCs can't be used."
+                )
+            )
+
         if self.stype.name == "Device":
             if self.kernel_device == "None":
                 errors.append(
@@ -257,7 +272,18 @@ A value of 1 might end up in console=ttyS1 kernel command line paramter.""",
         if template is None:
             raise ValueError("Template for serial console type not set!")
 
-        bmc = self.machine.bmc if self.machine.has_bmc() else None
+        bmc = self.machine.own_bmc
+        # A BMC deleted after the console was saved must not make the template fall back to the enclosure BMC. A
+        # comment keeps the cscreenrc of the other machines on the server intact.
+        if self.stype.has_ipmi_sol and bmc is None:
+            logger.warning(
+                "No IPMI serial console for %s: the machine has no BMC of its own",
+                self.machine.fqdn,
+            )
+            return SafeString(
+                f"# {self.machine.hostname}: no IPMI serial console, "
+                "the machine has no BMC of its own"
+            )
         username, password = resolve_ipmi_credentials(bmc)
         # An empty username becomes '' and stays an argument, otherwise ipmitool takes the next option as the username.
         ipmi: Dict[str, str] = {

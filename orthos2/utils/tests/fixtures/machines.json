@@ -103,7 +103,8 @@
       "fqdn": "my-bmc.foo.lan",
       "mac": "",
       "machine": 1,
-      "fence_agent": ["ipmilanplus"]
+      "fence_agent": ["ipmilanplus"],
+      "primary": true
     }
   },
   {
@@ -247,7 +248,8 @@
       "fqdn": "testsys-sp.orthos2.test",
       "mac": "AA:BB:CC:DD:EE:FF",
       "machine": 2,
-      "fence_agent": 1
+      "fence_agent": 1,
+      "primary": true
     }
   },
   {

@@ -40,7 +40,6 @@ from orthos2.data.models.netboxorthoscomparision import (
     NetboxOrthosComparisionRun,
 )
 from orthos2.data.models.networkinterface import NetworkInterface, validate_mac_address
-from orthos2.data.models.remotepowertype import RemotePowerType
 from orthos2.data.models.system import System
 from orthos2.data.virtualization import VirtualizationAPI
 from orthos2.data.virtualization.factory import virtualization_api_factory
@@ -53,6 +52,7 @@ from orthos2.utils.misc import (
     is_dns_resolvable,
 )
 from orthos2.utils.netbox import Netbox, unwrap_custom_field_choice
+from orthos2.utils.netbox_bmc import import_netbox_bmcs
 
 if TYPE_CHECKING:
     from django.db.models.fields.related_descriptors import RelatedManager
@@ -704,7 +704,7 @@ class Machine(models.Model):
     tftp_server_for_domain: "Domain"
     hypervising: "RelatedManager[Machine]"
     remotepower: "RemotePower"
-    bmc: "BMC"
+    bmcs: "RelatedManager[BMC]"
     installations: "Installation"
     serialconsole: "SerialConsole"
     journal_entries: "RelatedManager[JournalEntry]"
@@ -984,92 +984,60 @@ class Machine(models.Model):
             orthos_network_interface.save()
         if not self.system.virtual:
             mgmt_interfaces = netbox_api.check_interface_mgmt_by_id(self.netbox_id)
-            if len(mgmt_interfaces) > 1:
-                # Skip multi-mgmt interfaces for now. Feature will be implemented later.
+            if mgmt_interfaces and not self.bmc_allowed():
+                # A BMC would make every following save() of the machine fail.
                 logger.warning(
-                    "Skipping fetching BMC data from NetBox since there is more then a single network interface."
+                    "Skipped fetching BMC data from NetBox because %s systems cannot use a BMC!",
+                    self.system.name,
                 )
-            for mgmt_interface in mgmt_interfaces:
-                primary_mac = mgmt_interface.get("primary_mac_address")
-                # Don't attempt to do things without a MAC address
-                if primary_mac is None:
-                    continue
-                ipv4_addresses = netbox_api.check_ip_by_interface_family(
-                    mgmt_interface.get("id"), 4  # type: ignore
-                )
-                ipv6_addresses = netbox_api.check_ip_by_interface_family(
-                    mgmt_interface.get("id"), 6  # type: ignore
-                )
-                ipv4_address_count = len(ipv4_addresses)
-                ipv6_address_count = len(ipv6_addresses)
-                if ipv4_address_count > 1 or ipv6_address_count > 1:
-                    logger.warning(
-                        "Skipped updating BMC interface because it had more then one IPv4 or IPv6 address!"
-                    )
-                    continue
-                if (
-                    ipv4_address_count == 1
-                    and ipv6_address_count == 1
-                    and ipv4_addresses[0].get("dns_name")
-                    != ipv6_addresses[0].get("dns_name")
-                ):
-                    logger.warning(
-                        "Skipped updating BMC interface because IPv4 and IPv6 DNS name are different!"
-                    )
-                    continue
-                fence_name = mgmt_interface.get("custom_fields", {}).get(
-                    "fence_agent", ""
-                )
-                if fence_name is None or fence_name == "":
-                    logger.warning(
-                        "Skipped because BMC interface has no fence name set!"
-                    )
-                    continue
-                if self.has_bmc():
-                    bmc = BMC.objects.get(mac=primary_mac.get("mac_address"))
-                    if bmc.machine_id != self.id:
-                        logger.warning(
-                            'BMC interface with MAC "%s" wasn\'t assigned to current machine %s but to machine %s!',
-                            primary_mac.get("mac_address"),
-                            self.id,
-                            bmc.machine_id,
-                        )
-                        continue
-                else:
-                    bmc = BMC()
-                    bmc.machine_id = self.id
-                # If both families are available then they must be equal, if one is present, take either one.
-                if ipv4_address_count == 1:
-                    bmc.fqdn = ipv4_addresses[0].get("dns_name")  # type: ignore
-                else:
-                    bmc.fqdn = ipv6_addresses[0].get("dns_name")  # type: ignore
-                try:
-                    bmc.fence_agent = RemotePowerType.objects.get(name=fence_name)
-                except RemotePowerType.DoesNotExist:
-                    logger.warning(
-                        'Skipped because fence agent "%s" is unknown to Orthos!',
-                        fence_name,
-                    )
-                    continue
-                bmc.mac = primary_mac.get("mac_address")
-                if ipv4_address_count > 0:
-                    bmc.ip_address_v4 = ip_strip_subnet_size(
-                        ipv4_addresses[0].get("address", "")  # type: ignore
-                    )
-                if ipv6_address_count > 0:
-                    bmc.ip_address_v6 = ip_strip_subnet_size(
-                        ipv6_addresses[0].get("address", "")  # type: ignore
-                    )
-                # Username & Password will be pulled from Hashicorp Vault in the future but for
-                # now they have to be manually given.
-                bmc.save()
+                mgmt_interfaces = []
+            import_netbox_bmcs(mgmt_interfaces, machine=self)
         self.save()
 
     def bmc_allowed(self) -> bool:
         return self.system.allowBMC
 
+    @property
+    def own_bmc(self) -> Optional[BMC]:
+        """
+        Return the primary BMC that belongs to the machine itself.
+
+        Falls back to the oldest BMC if none is flagged as primary (e.g. data loaded from a fixture without the
+        flag). Use ``bmcs`` to access all own BMCs.
+        """
+        if self.pk is None:
+            return None
+        return self.bmcs.order_by("-primary", "pk").first()
+
+    def effective_bmcs(self) -> "QuerySet[BMC]":
+        """
+        Return the BMCs that manage the machine, the primary BMC first.
+
+        These are the own BMCs. Only a machine without own BMC uses the BMCs of its enclosure, and only if its system
+        allows BMCs.
+        """
+        if self.pk is None:
+            return BMC.objects.none()
+        if self.bmcs.exists():
+            return self.bmcs.order_by("-primary", "pk")
+        if self.bmc_allowed():
+            return BMC.objects.filter(enclosure_id=self.enclosure_id).order_by(
+                "-primary", "pk"
+            )
+        return BMC.objects.none()
+
+    @property
+    def bmc(self) -> Optional[BMC]:
+        """
+        Return the primary effective BMC, i.e. the own BMC or else the BMC of the enclosure.
+        """
+        return self.effective_bmcs().first()
+
     def has_bmc(self) -> bool:
-        return hasattr(self, "bmc")
+        """
+        Return whether the machine has an effective BMC.
+        """
+        return self.effective_bmcs().exists()
 
     def clean(self) -> None:
         """Validate system-dependent fields (hypervisor, VM host, Ansible checks)."""
@@ -1116,7 +1084,7 @@ class Machine(models.Model):
 
         if not self.system.virtual and self.hypervisor:
             raise ValidationError("Only virtual machines may have hypervisors")
-        if hasattr(self, "bmc") and not self.bmc_allowed():
+        if self.has_bmc() and not self.bmc_allowed():
             raise ValidationError(
                 "{} systems cannot use a BMC".format(self.system.name)
             )
@@ -1129,6 +1097,7 @@ class Machine(models.Model):
             self.enclosure = enclosure
 
         super(Machine, self).save(*args, **kwargs)
+        self._sync_enclosure_bmcs_if_needed()
         sync_dhcp = False
         update_machine = False
         update_sconsole = False
@@ -1163,24 +1132,6 @@ class Machine(models.Model):
             ):
                 sync_dhcp = True
                 update_machine = True
-            if self.has_bmc():
-                if not hasattr(self._original, "bmc"):
-                    # BMC added
-                    sync_dhcp = True
-                    update_machine = True
-                    update_sconsole = True
-                if hasattr(self._original, "bmc") and any(
-                    [
-                        self.bmc.mac != self._original.bmc.mac,
-                        self.bmc.fqdn != self._original.bmc.fqdn,
-                        self.bmc.username != self._original.bmc.username,
-                        self.bmc.password != self._original.bmc.password,
-                    ]
-                ):
-                    # BMC updated
-                    sync_dhcp = True
-                    update_machine = True
-                    update_sconsole = True
             if self.has_remotepower():
                 if not hasattr(self._original, "remotepower") or not hasattr(
                     self._original, "remote_power_device"
@@ -1308,6 +1259,33 @@ class Machine(models.Model):
                 signal_serialconsole_regenerate.send(  # type: ignore
                     sender=self.__class__, cscreen_server_fqdn=cscreen_server_fqdn
                 )
+
+    def _sync_enclosure_bmcs_if_needed(self) -> None:
+        """
+        Sync the old and the new enclosure if the machine may have started or stopped using enclosure BMCs.
+
+        The users of an enclosure BMC are the active machines of the enclosure whose system allows BMCs, counted per
+        Cobbler server (see :func:`orthos2.utils.bmc.bmc_users`).
+        """
+        original = self._original
+        if original is None:
+            enclosure_ids = [self.enclosure_id]
+        elif any(
+            [
+                self.enclosure_id != original.enclosure_id,
+                self.system_id != original.system_id,
+                self.active != original.active,
+                self.fqdn_domain_id != original.fqdn_domain_id,
+            ]
+        ):
+            enclosure_ids = [original.enclosure_id, self.enclosure_id]
+        else:
+            return
+        from orthos2.data.signals import signal_enclosure_bmcs_sync
+
+        signal_enclosure_bmcs_sync.send(  # type: ignore
+            sender=self.__class__, enclosure_ids=enclosure_ids
+        )
 
     @property
     def status_ping(self) -> bool:
@@ -1654,8 +1632,11 @@ class Machine(models.Model):
             )
             return False
 
-        if not self.has_bmc():
-            logger.warning("SOL deactivate skipped for %s: no BMC available", self.fqdn)
+        if self.own_bmc is None:
+            logger.warning(
+                "SOL deactivate skipped for %s: no BMC of the machine itself",
+                self.fqdn,
+            )
             return False
 
         if not self.fqdn_domain.cscreen_server:

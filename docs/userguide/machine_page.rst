@@ -30,6 +30,11 @@ Tabs
 - Ansible Results: Results of the Ansible checks run against the machine. (Only visible with Admin Permissions.)
 - NetBox Comparison: This page compares the data between Orthos 2 and NetBox. (Only visible with Admin Permissions.)
 
+The "Network" tab also lists the management interfaces (BMCs) that manage the machine: its own BMCs, or if it has
+none and its system has "Allow BMC" set, the BMCs of its enclosure. BMCs of the enclosure are marked as "Enclosure"
+and link to the page of the enclosure. They have no edit, delete or "Make primary" buttons here because they are
+managed on the enclosure page, see :doc:`enclosure_page`.
+
 Status
 ######
 

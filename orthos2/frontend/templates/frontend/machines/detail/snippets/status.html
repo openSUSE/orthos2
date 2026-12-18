@@ -21,13 +21,15 @@
       {% status_ipv6 machine %}
       {% status_ssh machine %}
       {% status_login machine %}
-      {% if machine.bmc %}
-        {% status_bmc_ipv4 machine.bmc %}
-        {% status_bmc_ipv6 machine.bmc %}
+      {% with bmc=machine.bmc %}
+      {% if bmc %}
+        {% status_bmc_ipv4 bmc %}
+        {% status_bmc_ipv6 bmc %}
       {% else %}
         <td class="text-center"><span class="text-small">-</span></td>
         <td class="text-center"><span class="text-small">-</span></td>
       {% endif %}
+      {% endwith %}
     </tr>
   </tbody>
 </table>

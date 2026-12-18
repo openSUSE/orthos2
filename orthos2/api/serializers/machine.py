@@ -2,14 +2,13 @@ from typing import TYPE_CHECKING, Any, Dict, List
 
 from rest_framework import serializers
 
-from orthos2.api.serializers.bmc import BMCSerializer
+from orthos2.api.serializers.bmc import MaskedBMCListingField
 from orthos2.api.serializers.installation import InstallationSerializer
 from orthos2.api.serializers.journalentry import JournalEntrySerializer
 from orthos2.api.serializers.networkinterface import NetworkInterfaceSerializer
 from orthos2.data.models import Machine
 
 if TYPE_CHECKING:
-    from orthos2.data.models.bmc import BMC
     from orthos2.data.models.installation import Installation
     from orthos2.data.models.journalentry import JournalEntry
     from orthos2.data.models.networkinterface import NetworkInterface
@@ -55,19 +54,6 @@ class JournalEntryListingField(JournalEntrySerializer):
         return result
 
 
-class BMCListingField(BMCSerializer):
-    def to_representation(self, instance: "BMC") -> Dict[str, Dict[str, Any]]:
-        result: Dict[str, Dict[str, Any]] = {}
-
-        for name, field in self.fields.items():  # type: ignore
-            value = getattr(instance, str(name))
-            if name == "fence_agent":
-                result[name] = {"label": field.label, "value": value.name}
-                continue
-            result[name] = {"label": field.label, "value": value}
-        return result
-
-
 class MachineSerializer(serializers.ModelSerializer[Machine]):
 
     enclosure = serializers.StringRelatedField()  # type: ignore
@@ -87,7 +73,8 @@ class MachineSerializer(serializers.ModelSerializer[Machine]):
 
     status_ipv4 = serializers.SerializerMethodField()
     status_ipv6 = serializers.SerializerMethodField()
-    bmc = BMCListingField()
+    bmc = MaskedBMCListingField()
+    bmcs = serializers.SerializerMethodField()
 
     class Meta:  # type: ignore
         model = Machine
@@ -108,6 +95,7 @@ class MachineSerializer(serializers.ModelSerializer[Machine]):
             "bmc_mac",
             "bmc_password",
             "bmc_username",
+            "bmcs",
             "architecture",
             "networkinterfaces",
             "installations",
@@ -169,16 +157,23 @@ class MachineSerializer(serializers.ModelSerializer[Machine]):
     power_port = serializers.CharField(source="remotepower.port")
     power_comment = serializers.CharField(source="remotepower.comment")
 
-    bmc_fqdn = serializers.CharField(source="bmc.fqdn")
-    bmc_mac = serializers.CharField(source="bmc.mac")
-    bmc_username = serializers.CharField(source="bmc.username")
+    # "bmc" is None for machines without a BMC, so the flat fields of the primary BMC must allow null.
+    bmc_fqdn = serializers.CharField(source="bmc.fqdn", allow_null=True)
+    bmc_mac = serializers.CharField(source="bmc.mac", allow_null=True)
+    bmc_username = serializers.CharField(source="bmc.username", allow_null=True)
     bmc_password = serializers.SerializerMethodField()
 
-    def get_bmc_password(self, obj: Any) -> str:
-        if hasattr(self, "bmc") and self.bmc:
-            if self.bmc_password:
-                return "***"
+    def get_bmc_password(self, obj: Machine) -> str:
+        bmc = obj.bmc
+        if bmc is not None and bmc.password:
+            return "***"
         return "-"
+
+    def get_bmcs(self, obj: Machine) -> List[Dict[str, Dict[str, Any]]]:
+        """
+        List the effective BMCs of the machine, the primary BMC first. Passwords are masked.
+        """
+        return MaskedBMCListingField(obj.effective_bmcs(), many=True).data  # type: ignore
 
     location_room = serializers.CharField(source="enclosure.location_room")
     location_rack = serializers.CharField(source="enclosure.location_rack")

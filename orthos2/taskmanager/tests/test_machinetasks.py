@@ -100,7 +100,7 @@ class MachineCheckStatusTest(TestCase):
         login_test_mock.assert_not_called()
 
     def test_status_sets_bmc_status_from_prometheus(self) -> None:
-        bmc = self.machine.bmc
+        bmc = self.machine.bmcs.get(primary=True)
         with patch(
             "orthos2.taskmanager.tasks.machinetasks.Prometheus.get_instance"
         ) as get_instance:

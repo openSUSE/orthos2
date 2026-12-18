@@ -4,9 +4,15 @@ A Prometheus [HTTP service discovery](https://prometheus.io/docs/prometheus/late
 adapter for Cobbler. Replaces the old `configgen.py` one-off script (in `orthos2-gitops`) that
 wrote a static target list into git by hand. This service queries the configured Cobbler
 servers' `get_network_interfaces()` XML-RPC call on demand (cached for `CACHE_TTL_SECONDS`) and
-serves the current set of targets - both the `default` (host) and `bmc` interface of every
-system - as Prometheus HTTP SD groups on `GET /sd`. Requires Cobbler >=4.0.0, which moved
+serves the current set of targets - both the `default` (host) and all `bmc` interfaces
+(`<fqdn>-bmc`, plus `<fqdn>-bmc-<n>` for additional BMCs) of every system - as Prometheus HTTP SD
+groups on `GET /sd`. Requires Cobbler >=4.0.0, which moved
 network interfaces to their own first-class items (no longer embedded on `get_systems()`).
+
+BMCs that Orthos 2 marks as shared (one enclosure BMC used by several machines) are written as
+dedicated Cobbler systems named after the BMC, with a single interface `<bmc-fqdn>-bmc`. They
+are discovered like every other BMC: the interface name ends in `-bmc`, so its `dns.name` becomes
+a target with role `bmc`.
 
 It is plain, dependency-free Python 3 (stdlib only: `http.server`, `xmlrpc.client`, `json`,
 `threading`) so it has no dependency on Django, Orthos2, or a running Cobbler instance to be

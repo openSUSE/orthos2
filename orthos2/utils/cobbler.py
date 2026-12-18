@@ -7,6 +7,7 @@ has version 4.0.0 or newer.
 
 import enum
 import logging
+import re
 import time
 import xmlrpc.client  # nosec: B411
 from typing import (
@@ -19,18 +20,25 @@ from typing import (
     List,
     Optional,
     ParamSpec,
+    Set,
     Tuple,
     TypeVar,
 )
 
 from django.template import Context, Template
 
+from orthos2.utils.bmc import bmc_users, is_shared
 from orthos2.utils.misc import get_hostname
 
 if TYPE_CHECKING:
-    from orthos2.data.models import Domain, Machine, RemotePowerDevice
+    from orthos2.data.models import BMC, Domain, Machine, RemotePowerDevice
 
 logger = logging.getLogger("utils")
+
+SHARED_BMC_COMMENT = "Shared BMC managed by Orthos 2"
+"""
+Comment of the dedicated Cobbler systems of shared BMCs. Only systems with exactly this comment are removed again.
+"""
 
 
 class CobblerSaveModes(enum.Enum):
@@ -171,14 +179,19 @@ class CobblerServer:
     def deploy_machines(self, machines: Iterable["Machine"]) -> None:
         """
         Deploy or update all machines of a single Cobbler server.
+
+        A machine that can't be written is logged and skipped, so it doesn't keep the other machines from being
+        written.
         """
         for machine in machines:
-            if self._domain.pk != machine.fqdn_domain.pk:
+            # A Cobbler server can serve several domains.
+            if self._cobbler_server.pk != machine.fqdn_domain.cobbler_server_id:
                 logger.warning(
-                    'Skipping machine "%s" since it doesn\'t belong to the domain of the Cobbler server "%s"!',
+                    'Skipping machine "%s" since it isn\'t served by the Cobbler server "%s"!',
                     machine.fqdn,
-                    self._domain.name,
+                    self._cobbler_server.fqdn,
                 )
+                continue
             try:
                 self.update_or_add(machine)
             except xmlrpc.client.Fault as fault:
@@ -188,6 +201,8 @@ class CobblerServer:
                     fault.faultString,
                     exc_info=fault,
                 )
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Deploying of machine %s failed", machine.fqdn)
 
     def deploy_remotepowerdevices(self, devices: Iterable["RemotePowerDevice"]) -> None:
         """
@@ -213,6 +228,13 @@ class CobblerServer:
                     device.fqdn,
                     fault.faultString,
                     exc_info=fault,
+                )
+            except CobblerException as error:
+                logger.error(
+                    "Deploying of remote power device %s failed: %s",
+                    device.fqdn,
+                    error,
+                    exc_info=error,
                 )
 
     def _login(self) -> None:
@@ -390,6 +412,7 @@ class CobblerServer:
             for intf in self._list_system_interfaces(object_id)
             if intf.get("interface_type") == "bmc"
             or str(intf.get("name", "")).endswith("-bmc")
+            or re.search(r"-bmc-\d+$", str(intf.get("name", ""))) is not None
             or intf.get("name") in ("bmc", f"{fqdn}-bmc")
         ]
 
@@ -504,21 +527,56 @@ class CobblerServer:
         save: CobblerSaveModes = CobblerSaveModes.SKIP,
     ) -> None:
         """
-        Add the BMC of the machine to Cobbler as a dedicated network interface item.
+        Add the BMCs of the machine to Cobbler, each as a dedicated network interface item.
+
+        These are the effective BMCs of the machine (see :meth:`Machine.effective_bmcs`). An enclosure BMC is only
+        written if the machine is its single user on this Cobbler server: a shared BMC is a dedicated system of its own
+        (see :meth:`deploy_shared_bmc`), and an inactive machine is no user at all.
+        The first BMC is named ``<fqdn>-bmc``, further BMCs ``<fqdn>-bmc-<pk>``. BMC interfaces of the Cobbler system
+        that don't belong to any of these BMCs anymore are removed afterwards.
 
         :param machine: Machine that should be added or updated.
         :param object_id: UID of the Cobbler system object.
         :param save: Unused; kept for API compatibility.
         """
-        bmc = machine.bmc
-        bmc_intf_name = f"{machine.fqdn}-bmc"
+        effective_bmcs = list(machine.effective_bmcs())
+        if not effective_bmcs:
+            return
+        bmcs = [
+            bmc
+            for bmc in effective_bmcs
+            if not bmc.owner_is_enclosure or self._is_single_user(machine, bmc)
+        ]
+        wanted_names: Set[str] = set()
+        # The first BMC is the primary one: it may take over the "<fqdn>-bmc" interface of a former primary BMC.
+        for idx, bmc in enumerate(bmcs):
+            if idx == 0:
+                intf_name = f"{machine.fqdn}-bmc"
+                legacy_names = ["bmc", f"{bmc.fqdn}-bmc"]
+            else:
+                intf_name = f"{machine.fqdn}-bmc-{bmc.pk}"
+                legacy_names = []
+            self._add_bmc_interface(object_id, bmc, intf_name, legacy_names)
+            wanted_names.add(intf_name)
+        self._prune_bmc_interfaces(object_id, machine.fqdn, wanted_names)
 
+    def _add_bmc_interface(
+        self, object_id: str, bmc: "BMC", intf_name: str, legacy_names: List[str]
+    ) -> None:
+        """
+        Create or update the Cobbler network interface of a single BMC.
+
+        :param object_id: UID of the Cobbler system object.
+        :param bmc: The BMC to write.
+        :param intf_name: The name of the interface in Cobbler.
+        :param legacy_names: The names the interface was known under in the past.
+        """
         bmc_handle, edit_mode = self._prepare_interface(
-            object_id, bmc_intf_name, ["bmc", f"{bmc.fqdn}-bmc"], bmc.mac
+            object_id, intf_name, legacy_names, bmc.mac
         )
 
         self._xmlrpc_server.modify_network_interface(
-            bmc_handle, ["name"], bmc_intf_name, self._token
+            bmc_handle, ["name"], intf_name, self._token
         )
         self._xmlrpc_server.modify_network_interface(
             bmc_handle, ["interface_type"], "bmc", self._token
@@ -544,6 +602,229 @@ class CobblerServer:
         self._xmlrpc_server.save_network_interface(
             bmc_handle, True, True, edit_mode, self._token
         )
+
+    def _prune_bmc_interfaces(
+        self, object_id: str, fqdn: str, wanted_names: Set[str]
+    ) -> None:
+        """
+        Remove the BMC interfaces of a Cobbler system that don't belong to a BMC in Orthos 2 anymore.
+
+        :param object_id: UID of the Cobbler system object.
+        :param fqdn: FQDN of the machine.
+        :param wanted_names: The names of the BMC interfaces that should exist.
+        """
+        for bmc_intf in self._find_bmc_interfaces(object_id, fqdn):
+            if bmc_intf.get("name") in wanted_names:
+                continue
+            logger.info(
+                "Removing stale Cobbler BMC interface %s (%s) of system %s",
+                bmc_intf.get("name"),
+                bmc_intf.get("uid"),
+                object_id,
+            )
+            self._xmlrpc_server.remove_network_interface(
+                bmc_intf.get("uid"), self._token
+            )
+
+    def _is_single_user(self, machine: "Machine", bmc: "BMC") -> bool:
+        """
+        Return whether the machine is the only machine of this Cobbler server that uses the BMC.
+        """
+        users = bmc_users(bmc).get(self._cobbler_server.pk, [])
+        return len(users) == 1 and users[0].pk == machine.pk
+
+    def shared_bmcs(self) -> List["BMC"]:
+        """
+        Return the enclosure BMCs that are shared on this Cobbler server.
+
+        The users are counted across all domains that this Cobbler server serves.
+        """
+        from orthos2.data.models import BMC, Machine
+
+        enclosure_ids = Machine.active_machines.filter(
+            fqdn_domain__cobbler_server_id=self._cobbler_server.pk
+        ).values("enclosure_id")
+        candidates = BMC.objects.filter(enclosure_id__in=enclosure_ids).order_by("pk")
+        return [bmc for bmc in candidates if is_shared(bmc, self._cobbler_server.pk)]
+
+    def _placeholder_image_uid(self) -> Optional[str]:
+        """
+        Return the UID of the placeholder image for dedicated BMC systems, or None if it is not available.
+
+        The image is named by the server configuration key ``cobbler.bmc.placeholder.image``. Orthos 2 never creates
+        it.
+        """
+        from orthos2.data.models import ServerConfig
+
+        image_name = ServerConfig.get_server_config_manager().by_key(
+            "cobbler.bmc.placeholder.image", fallback=""
+        )
+        if not image_name:
+            logger.error(
+                'Server configuration "cobbler.bmc.placeholder.image" is empty, shared BMCs can\'t be written to'
+                " Cobbler server %s",
+                self._cobbler_server.fqdn,
+            )
+            return None
+        image_uid = self._xmlrpc_server.get_image_handle(image_name)
+        if not isinstance(image_uid, str) or image_uid in ("", "~"):
+            logger.error(
+                'Placeholder image "%s" for shared BMCs doesn\'t exist on Cobbler server %s',
+                image_name,
+                self._cobbler_server.fqdn,
+            )
+            return None
+        return image_uid
+
+    @login_required
+    def deploy_shared_bmc(self, bmc: "BMC") -> None:
+        """
+        Create or update the dedicated Cobbler system of a shared BMC.
+
+        The system is named after the BMC, carries the comment :data:`SHARED_BMC_COMMENT`, has netboot disabled and
+        uses the placeholder image. Its only interface is named ``<bmc-fqdn>-bmc``. Without placeholder image the BMC
+        is not written at all, never as an interface of one of the machines that use it.
+
+        :param bmc: The shared BMC.
+        """
+        image_uid = self._placeholder_image_uid()
+        if image_uid is None:
+            return
+        if bmc.fqdn in self.get_machines():
+            object_id = self._xmlrpc_server.get_system_handle(bmc.fqdn)
+            if not isinstance(object_id, str):
+                raise TypeError("Cobbler System ID must be a string!")
+            system = self._xmlrpc_server.get_system(
+                object_id, False, False, self._token
+            )
+            if (
+                not isinstance(system, dict)
+                or system.get("comment") != SHARED_BMC_COMMENT
+            ):
+                logger.error(
+                    'Cobbler system "%s" exists but was not created by Orthos 2 for a shared BMC, not overwriting it',
+                    bmc.fqdn,
+                )
+                return
+            save_mode = CobblerSaveModes.BYPASS
+        else:
+            object_id = self._xmlrpc_server.new_system(self._token)
+            if not isinstance(object_id, str):
+                raise TypeError("Cobbler System ID must be a string!")
+            save_mode = CobblerSaveModes.NEW
+        self._xmlrpc_server.modify_system(object_id, ["name"], bmc.fqdn, self._token)
+        self._xmlrpc_server.modify_system(object_id, ["image"], image_uid, self._token)
+        self._xmlrpc_server.modify_system(
+            object_id, ["comment"], SHARED_BMC_COMMENT, self._token
+        )
+        self._xmlrpc_server.modify_system(
+            object_id, ["netboot_enabled"], False, self._token
+        )
+        self._add_bmc_interface(object_id, bmc, f"{bmc.fqdn}-bmc", [])
+        self._xmlrpc_server.save_system(
+            object_id, True, True, save_mode.value, self._token
+        )
+
+    @login_required
+    def remove_unwanted_shared_bmc_systems(self) -> List[str]:
+        """
+        Remove the dedicated systems of BMCs that are not shared on this Cobbler server anymore.
+
+        Only systems with exactly the comment :data:`SHARED_BMC_COMMENT` are touched. The wanted systems are taken
+        from the database (:meth:`shared_bmcs`), so this also cleans up after BMCs, machines or enclosures that are
+        gone already.
+
+        :returns: The names of the removed systems.
+        """
+        wanted_names = {bmc.fqdn for bmc in self.shared_bmcs()}
+        systems = self._xmlrpc_server.find_system(
+            {"comment": SHARED_BMC_COMMENT}, True, False, self._token
+        )
+        if not isinstance(systems, list):
+            raise TypeError(
+                "Cobbler server returned incorrect data type for searching of systems"
+            )
+        removed: List[str] = []
+        for system in systems:
+            if (
+                not isinstance(system, dict)
+                or system.get("comment") != SHARED_BMC_COMMENT
+            ):
+                continue
+            name = str(system.get("name", ""))
+            if not name or name in wanted_names:
+                continue
+            logger.info(
+                "Removing Cobbler system %s of a BMC that is not shared anymore", name
+            )
+            self.remove_by_name(name)
+            removed.append(name)
+        return removed
+
+    @login_required
+    def strip_enclosure_bmcs_from_inactive_machines(self) -> List[str]:
+        """
+        Remove the BMC interfaces of inactive machines of this Cobbler server that use enclosure BMCs.
+
+        Inactive machines are no users of enclosure BMCs, but their Cobbler systems may still carry the interface
+        from the time they were the single user. Machines with own BMCs are left alone.
+
+        :returns: The names of the systems whose BMC interfaces were removed.
+        """
+        from orthos2.data.models import Machine
+
+        candidates = list(
+            Machine.objects.filter(
+                active=False,
+                fqdn_domain__cobbler_server_id=self._cobbler_server.pk,
+                bmcs__isnull=True,
+                enclosure__bmcs__isnull=False,
+            )
+            .distinct()
+            .values_list("fqdn", flat=True)
+        )
+        if not candidates:
+            return []
+        deployed = set(self.get_machines())
+        stripped: List[str] = []
+        for fqdn in candidates:
+            if fqdn not in deployed:
+                continue
+            self.remove_bmc(fqdn)
+            stripped.append(fqdn)
+        return stripped
+
+    @login_required
+    def reconcile_shared_bmcs(self, machines: Iterable["Machine"]) -> List[str]:
+        """
+        Bring the machines and the dedicated systems of shared BMCs on this Cobbler server up to date.
+
+        Cobbler rejects duplicate MAC addresses, so a BMC must never be an interface of two systems at the same time.
+        Therefore, dedicated systems that are not wanted anymore and the enclosure BMC interfaces of inactive machines
+        are removed first, then the machines are written (which removes the interfaces of BMCs that became shared)
+        and last the dedicated systems of the shared BMCs are written.
+
+        :param machines: The machines to write.
+        :returns: The names of the dedicated systems of the BMCs that are shared on this Cobbler server.
+        """
+        self.remove_unwanted_shared_bmc_systems()
+        self.strip_enclosure_bmcs_from_inactive_machines()
+        self.deploy_machines(machines)
+        shared = self.shared_bmcs()
+        names = [bmc.fqdn for bmc in shared]
+        for bmc in shared:
+            try:
+                self.deploy_shared_bmc(bmc)
+            except xmlrpc.client.Fault as fault:
+                logger.error(
+                    "Deploying of shared BMC %s failed with the following error: %s",
+                    bmc.fqdn,
+                    fault.faultString,
+                    exc_info=fault,
+                )
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Deploying of shared BMC %s failed", bmc.fqdn)
+        return names
 
     @login_required
     def add_serial_console(
