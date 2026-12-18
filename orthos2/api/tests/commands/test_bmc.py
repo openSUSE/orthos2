@@ -9,6 +9,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from orthos2.data.models import BMC, Machine, RemotePowerType
+from orthos2.taskmanager.models import SingleTask
 
 
 class BMCCommandTestCase(APITestCase):
@@ -195,6 +196,16 @@ class MultipleBMCTest(BMCCommandTestCase):
         self.bmc.refresh_from_db()
         assert self.second.primary
         assert not self.bmc.primary
+
+    def test_edit_with_primary_updates_cobbler(self) -> None:
+        SingleTask.objects.all().delete()
+
+        self._edit(self.second, primary=True)
+
+        assert SingleTask.objects.filter(
+            name="UpdateCobblerMachine",
+            arguments=json.dumps([[self.machine.fqdn_domain_id, self.machine.pk], {}]),
+        ).exists()
 
     def test_edit_primary_without_flag_keeps_it_primary(self) -> None:
         self._edit(self.bmc)

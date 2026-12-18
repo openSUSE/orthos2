@@ -2,12 +2,10 @@ import datetime
 import ipaddress
 import logging
 import uuid
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple
 
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
-from django.db.models.signals import post_delete
-from django.dispatch import receiver
 from django.utils import timezone
 
 from orthos2.data.models.netboxorthoscomparision import (
@@ -190,6 +188,59 @@ class BMC(models.Model):
             ),
         ]
 
+    # Attributes that Cobbler uses for the BMC interface or the dedicated system of a shared BMC.
+    INTERFACE_FIELDS: Tuple[str, ...] = (
+        "machine_id",
+        "enclosure_id",
+        "primary",
+        "mac",
+        "fqdn",
+        "ip_address_v4",
+        "ip_address_v6",
+    )
+    # Attributes that Cobbler uses for the power management of the machine that owns the BMC.
+    POWER_FIELDS: Tuple[str, ...] = ("username", "password", "fence_agent_id")
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """
+        Record the values that Cobbler uses, so that changes can be detected after saving the BMC.
+        """
+        super().__init__(*args, **kwargs)
+        self._original_values = self._tracked_values() if self.pk is not None else {}
+
+    def _tracked_values(self) -> Dict[str, Any]:
+        """
+        Return the current values of the attributes that Cobbler uses.
+
+        Only reads the loaded values, so deferred fields are never fetched from the database.
+        """
+        return {
+            name: self.__dict__.get(name)
+            for name in (*self.INTERFACE_FIELDS, *self.POWER_FIELDS)
+        }
+
+    def changed_fields(self) -> Set[str]:
+        """
+        Return the attributes that Cobbler uses and that changed since the BMC was loaded or last saved.
+
+        All of them are returned for a BMC that was neither loaded from the database nor saved before.
+        """
+        return {
+            name
+            for name, value in self._tracked_values().items()
+            if name not in self._original_values or self._original_values[name] != value
+        }
+
+    @property
+    def original_owner(self) -> Tuple[Optional[int], Optional[int]]:
+        """
+        Return the IDs of the owning machine and enclosure before the current save, both None if unsaved.
+        """
+        return (
+            self._original_values.get("machine_id"),
+            self._original_values.get("enclosure_id"),
+        )
+
     @property
     def owner_is_enclosure(self) -> bool:
         """
@@ -361,17 +412,18 @@ class BMC(models.Model):
             logger.warning("Too many IPs assigned to this interface in NetBox.")
             return
 
-        # Reset fields
-        self.ip_address_v4 = None
-        self.ip_address_v6 = None
-        # Set fields
+        ip_address_v4 = None
+        ip_address_v6 = None
         for ip in ips:
-            ip_obj = ipaddress.ip_network(ip.get("display"))  # type: ignore
+            # The bare address, as the database returns it and as the NetBox import stores it.
+            ip_obj = ipaddress.ip_interface(ip.get("display")).ip  # type: ignore
             if ip_obj.version == 4:
-                self.ip_address_v4 = str(ip_obj)
+                ip_address_v4 = str(ip_obj)
             if ip_obj.version == 6:
-                self.ip_address_v6 = str(ip_obj)
-            self.save()
+                ip_address_v6 = str(ip_obj)
+        self.ip_address_v4 = ip_address_v4
+        self.ip_address_v6 = ip_address_v6
+        self.save()
 
     def clean(self) -> None:
         """
@@ -471,6 +523,7 @@ class BMC(models.Model):
                 if update_fields is not None and "primary" not in update_fields:
                     kwargs["update_fields"] = [*update_fields, "primary"]
             super().save(*args, **kwargs)
+        self._original_values = self._tracked_values()
         if self.machine is None:
             return
         if self.machine.bmc_allowed() and not self.machine.has_remotepower():
@@ -484,21 +537,3 @@ class BMC(models.Model):
         """
         self.primary = True
         self.save()
-
-
-# Registered here and not in "orthos2.data.signals", because that module is only imported lazily and the primary BMC
-# must also be promoted when the BMC is deleted without it being loaded (e.g. management commands, tests).
-@receiver(post_delete, sender=BMC)
-def promote_next_primary_bmc(
-    sender: Any, instance: BMC, *args: Any, **kwargs: Any
-) -> None:
-    """
-    Promote the oldest remaining BMC of the owner if the primary BMC got deleted.
-    """
-    if not instance.primary:
-        return
-    successor = instance.sibling_bmcs().order_by("pk").first()
-    if successor is None:
-        return
-    # update() instead of save(): promoting must not re-run the side effects of BMC.save().
-    BMC.objects.filter(pk=successor.pk).update(primary=True)

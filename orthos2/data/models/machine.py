@@ -728,11 +728,6 @@ class Machine(models.Model):
             self._original = deepcopy(self)
         else:
             self._original = None
-        # "bmc" is a property that always reads live data, so the original BMC values can't be taken from
-        # "_original" in save() and have to be recorded here.
-        self._original_bmc: Optional[Tuple[str, str, str, str]] = (
-            self._primary_bmc_snapshot() if self.pk is not None else None
-        )
 
         # Only use machine.unsaved_networkinterfaces in the context of VMs
         self.unsaved_networkinterfaces: "List[NetworkInterface]" = []
@@ -1121,14 +1116,6 @@ class Machine(models.Model):
         """
         return self.effective_bmcs().exists()
 
-    def _primary_bmc_snapshot(self) -> Optional[Tuple[str, str, str, str]]:
-        """Return the values of the primary BMC that require a Cobbler update when they change."""
-        return (
-            self.bmcs.order_by("-primary", "pk")
-            .values_list("mac", "fqdn", "username", "password")
-            .first()
-        )
-
     def clean(self) -> None:
         """Validate system-dependent fields (hypervisor, VM host, Ansible checks)."""
         if self.system_id is None:  # type: ignore[attr-defined]
@@ -1187,6 +1174,7 @@ class Machine(models.Model):
             self.enclosure = enclosure
 
         super(Machine, self).save(*args, **kwargs)
+        self._sync_enclosure_bmcs_if_needed()
         sync_dhcp = False
         update_machine = False
         update_sconsole = False
@@ -1221,12 +1209,6 @@ class Machine(models.Model):
             ):
                 sync_dhcp = True
                 update_machine = True
-            current_bmc = self._primary_bmc_snapshot()
-            if current_bmc is not None and current_bmc != self._original_bmc:
-                # Primary BMC added or updated
-                sync_dhcp = True
-                update_machine = True
-                update_sconsole = True
             if self.has_remotepower():
                 if not hasattr(self._original, "remotepower") or not hasattr(
                     self._original, "remote_power_device"
@@ -1354,6 +1336,33 @@ class Machine(models.Model):
                 signal_serialconsole_regenerate.send(  # type: ignore
                     sender=self.__class__, cscreen_server_fqdn=cscreen_server_fqdn
                 )
+
+    def _sync_enclosure_bmcs_if_needed(self) -> None:
+        """
+        Sync the old and the new enclosure if the machine may have started or stopped using enclosure BMCs.
+
+        The users of an enclosure BMC are the active machines of the enclosure whose system allows BMCs, counted per
+        Cobbler server (see :func:`orthos2.utils.bmc.bmc_users`).
+        """
+        original = self._original
+        if original is None:
+            enclosure_ids = [self.enclosure_id]
+        elif any(
+            [
+                self.enclosure_id != original.enclosure_id,
+                self.system_id != original.system_id,
+                self.active != original.active,
+                self.fqdn_domain_id != original.fqdn_domain_id,
+            ]
+        ):
+            enclosure_ids = [original.enclosure_id, self.enclosure_id]
+        else:
+            return
+        from orthos2.data.signals import signal_enclosure_bmcs_sync
+
+        signal_enclosure_bmcs_sync.send(  # type: ignore
+            sender=self.__class__, enclosure_ids=enclosure_ids
+        )
 
     @property
     def status_ping(self) -> bool:

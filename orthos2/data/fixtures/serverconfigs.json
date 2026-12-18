@@ -326,5 +326,13 @@
       "key": "cobbler.prune.dryrun",
       "value": "bool:true"
     }
+  },
+  {
+    "model": "data.serverconfig",
+    "pk": null,
+    "fields": {
+      "key": "cobbler.bmc.placeholder.image",
+      "value": ""
+    }
   }
 ]

@@ -207,6 +207,24 @@ further BMCs with the "+" button there.
 Adding, editing and deleting BMCs, in the web frontend as well as with the ``ADD bmc``/``EDIT bmc``/``DELETE bmc`` API
 commands, is restricted to superusers, because a BMC determines where power actions and their credentials are sent to.
 
+Machine and enclosure BMCs
+==========================
+
+A BMC belongs either to a machine or to an enclosure (see :doc:`systems_and_enclosures`). Enclosure BMCs are meant for
+hardware where one management controller serves several machines, for example the service processors (FSPs) of an IBM
+Power frame whose LPARs are the machines.
+
+The effective BMCs of a machine are its own BMCs if it has at least one. Only a machine without own BMC uses the BMCs
+of its enclosure, and only if its system has "Allow BMC" set (for IBM Power LPARs enable it on the "LPAR PowerPC"
+system). There is no fallback at runtime: an unreachable own BMC doesn't make the enclosure BMC take over.
+
+Remote power and the IPMI serial console (including the deactivation of SOL sessions) only use the own primary BMC of
+the machine. An enclosure BMC would switch the power of the whole frame or open the console of the frame, so a BMC
+fence agent or an IPMI serial console type is rejected for a machine that only has enclosure BMCs.
+
+s390x machines have no BMC in Orthos 2: power goes through hypervisor fence agents (for example ``fence_zvm_suse`` or
+the LPAR fence agent) and the console uses the "s390" serial console type, so shared BMCs don't apply to them.
+
 Primary
 =======
 
@@ -218,9 +236,57 @@ Only the primary BMC is used for remote power, the IPMI serial console (``machin
 server configuration templates) and the ``bmc``/``bmc_*`` fields of the API. All BMCs are listed in the ``bmcs`` field
 of the API.
 
-Every BMC is added to Cobbler as an own network interface of type ``bmc``. The primary BMC is named ``<fqdn>-bmc``,
-additional BMCs ``<fqdn>-bmc-<id>``. BMC interfaces in Cobbler that don't belong to a BMC in Orthos2 anymore are
-removed on the next Cobbler update of the machine.
+Cobbler
+=======
+
+A BMC that only one machine uses is added to the Cobbler system of that machine as an own network interface of type
+``bmc``. The primary effective BMC is named ``<fqdn>-bmc``, additional BMCs ``<fqdn>-bmc-<id>``. BMC interfaces in
+Cobbler that don't belong to an effective BMC of the machine anymore are removed on the next Cobbler update of the
+machine.
+
+.. _shared-bmcs:
+
+Shared BMCs
+===========
+
+An enclosure BMC is shared while two or more active machines of the same Cobbler server use it (counted over all
+domains that the Cobbler server serves). Cobbler rejects the same MAC address, IP address or host name on several
+systems, so a shared BMC is written as a dedicated Cobbler system of its own:
+
+* name: the FQDN of the BMC
+* comment: ``Shared BMC managed by Orthos 2``
+* netboot disabled
+* image: the image named by the server configuration ``cobbler.bmc.placeholder.image``
+* one network interface ``<bmc-fqdn>-bmc`` of type ``bmc`` with the MAC address, DNS name and IP addresses of the BMC
+
+The dedicated system gets a DHCP entry like every other BMC interface, but it never netboots. ``cobbler-http-sd``
+discovers it like any other BMC.
+
+Orthos 2 converts between both representations whenever the number of machines that use a BMC changes: a BMC is added,
+changed, moved or deleted; a machine is added to or removed from the enclosure, activated or deactivated, or moved to
+another system or domain; a machine gets or loses its own BMC. The dedicated system is removed before the BMC becomes
+an interface of its single remaining user again, and the interfaces are removed before the dedicated system is created.
+Inactive machines don't use enclosure BMCs, so their Cobbler systems lose the enclosure BMC interface. Dedicated systems
+of BMCs that aren't shared anymore (only systems with exactly the comment above) are removed on every Cobbler server,
+also when the enclosure or all its machines were deleted. A Cobbler regeneration does the same, and Cobbler pruning
+keeps the dedicated systems of shared BMCs.
+
+If ``cobbler.bmc.placeholder.image`` is empty or the image doesn't exist on the Cobbler server, shared BMCs aren't
+written to that Cobbler server at all and an error is logged.
+
+The placeholder image is managed like all other Orthos 2 profiles and images, for example with the Terraform provider
+for Cobbler:
+
+.. code-block:: terraform
+
+    resource "cobbler_image" "orthos2_bmc_placeholder" {
+      name       = "orthos2-bmc-placeholder"
+      file       = "/dev/null" # never booted; Cobbler only checks the path format
+      image_type = "direct"
+      comment    = "Placeholder for shared BMCs managed by Orthos 2"
+    }
+
+Then set the server configuration ``cobbler.bmc.placeholder.image`` to ``orthos2-bmc-placeholder``.
 
 FQDN (required)
 ===============

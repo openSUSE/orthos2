@@ -2,8 +2,6 @@
 Tests for machines that have more than one BMC.
 """
 
-from unittest import mock
-
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
@@ -119,43 +117,3 @@ class MultipleBMCTests(TestCase):
 
         self.assertFalse(BMC.objects.filter(fqdn__startswith="bmc-").exists())
         self.assertFalse(BMC.objects.filter(pk=self.first_bmc.pk).exists())
-
-    def test_machine_save_detects_added_bmc(self) -> None:
-        machine = Machine.objects.get(pk=self.machine_without_bmc.pk)
-        self._new_bmc(machine, "10")
-
-        with mock.patch(
-            "orthos2.data.signals.signal_cobbler_machine_update.send"
-        ) as mock_update:
-            machine.save()
-
-        mock_update.assert_called_once()
-
-    def test_machine_save_detects_changed_primary_bmc(self) -> None:
-        machine = Machine.objects.get(pk=self.machine.pk)
-        self.first_bmc.fqdn = "changed-bmc.orthos2.test"
-        self.first_bmc.save()
-
-        with mock.patch(
-            "orthos2.data.signals.signal_cobbler_machine_update.send"
-        ) as mock_update:
-            machine.save()
-
-        mock_update.assert_called_once()
-
-    def test_bmc_snapshot_unchanged_without_bmc_change(self) -> None:
-        # Machine.save() may still trigger an update for unrelated reasons (e.g. the serial console), so only the
-        # BMC part of the change detection is checked here.
-        machine = Machine.objects.get(pk=self.machine.pk)
-        self._new_bmc(machine, "11")
-
-        self.assertEqual(machine._original_bmc, machine._primary_bmc_snapshot())
-        self.assertEqual(
-            machine._original_bmc,
-            (
-                self.first_bmc.mac,
-                self.first_bmc.fqdn,
-                self.first_bmc.username,
-                self.first_bmc.password,
-            ),
-        )

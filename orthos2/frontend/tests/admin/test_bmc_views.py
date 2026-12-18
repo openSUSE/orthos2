@@ -1,10 +1,13 @@
 """Tests for the BMC CRUD frontend views."""
 
+import json
+
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
 from orthos2.data.models import BMC, Machine, RemotePowerType
+from orthos2.taskmanager.models import SingleTask
 
 
 class BMCViewTestCase(TestCase):
@@ -319,6 +322,18 @@ class MultipleBMCViewTest(BMCViewTestCase):
         self.bmc.refresh_from_db()
         assert second.primary
         assert not self.bmc.primary
+
+    def test_make_primary_updates_cobbler(self) -> None:
+        second = self._add_second_bmc()
+        SingleTask.objects.all().delete()
+        self.client.force_login(User.objects.get(username="superuser"))
+
+        self.client.post(reverse("frontend:make_bmc_primary", args=[second.pk]))
+
+        assert SingleTask.objects.filter(
+            name="UpdateCobblerMachine",
+            arguments=json.dumps([[self.machine.fqdn_domain_id, self.machine.pk], {}]),
+        ).exists()
 
     def test_get_make_primary_is_not_allowed(self) -> None:
         second = self._add_second_bmc()

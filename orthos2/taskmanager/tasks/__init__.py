@@ -2,6 +2,7 @@ from .ansible import Ansible
 from .cobbler import (
     RegenerateCobbler,
     SyncCobblerDHCP,
+    SyncEnclosureBMCs,
     UpdateCobblerMachine,
     UpdateCobblerRemotePowerDevice,
 )
@@ -92,6 +93,7 @@ __all__ = [
     "SendRestoredPassword",
     "SetupMachine",
     "SyncCobblerDHCP",
+    "SyncEnclosureBMCs",
     "UpdateCobblerMachine",
     "UpdateCobblerRemotePowerDevice",
 ]

@@ -37,6 +37,12 @@ Allow BMC
 
 Whether a network interface can be assigned to a machine of this system to serve as its BMC.
 
+Machines of this system that have no BMC of their own use the BMCs of their enclosure. Enable it, for example, on the
+"LPAR PowerPC" system so that IBM Power LPARs use the service processors of their frame. Without it, machines of the
+system never use enclosure BMCs; enclosures are created automatically from host names, so virtual machines often share
+an enclosure as well. Changing "Allow BMC" doesn't update Cobbler by itself, so run a Cobbler regeneration
+afterwards.
+
 Allow Hypervisor
 ================
 
@@ -92,3 +98,17 @@ NetBox ID
 =========
 
 The ID that NetBox gives to the object. This is used for location synchronization.
+
+BMCs
+====
+
+An enclosure can own BMCs, for example the service processors (FSPs) of an IBM Power frame. The machines of the
+enclosure use them if they have no BMC of their own and their system has "Allow BMC" set. A BMC of a machine always
+takes precedence over the BMCs of its enclosure; there is no fallback at runtime.
+
+An enclosure BMC that two or more active machines of one Cobbler server use is shared and written to Cobbler as a
+dedicated system instead of a network interface of a machine, see :ref:`shared-bmcs`. An enclosure BMC is never used
+for remote power or the IPMI serial console of a machine, because it would switch or open the whole frame.
+
+s390x machines have no BMC in Orthos 2 (power goes through hypervisor fence agents such as ``fence_zvm_suse``, the
+console through the "s390" serial console type), so enclosure BMCs don't apply to them.

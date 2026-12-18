@@ -1,5 +1,5 @@
 import logging
-from typing import Optional
+from typing import Dict, List, Optional
 
 from django.conf import settings
 from django.db.models import QuerySet
@@ -64,10 +64,11 @@ class RegenerateCobbler(Task):
                     logger.info("* Cobbler deployment started...")
                     machines = Machine.active_machines.filter(fqdn_domain=domain.pk)
                     remote_power_devices = RemotePowerDevice.objects.filter(
-                        fqdn=domain.pk
+                        domain=domain
                     )
                     server_obj = CobblerServer(domain)
-                    server_obj.deploy_machines(machines)
+                    # Writes the machines too, in the order that Cobbler's duplicate MAC check requires.
+                    shared_bmc_systems = server_obj.reconcile_shared_bmcs(machines)
                     server_obj.deploy_remotepowerdevices(remote_power_devices)
                     if ServerConfig.get_server_config_manager().bool_by_key(
                         "cobbler.prune.enabled", fallback=False
@@ -76,6 +77,10 @@ class RegenerateCobbler(Task):
                             "cobbler.prune.dryrun", fallback=True
                         )
                         orthos_fqdns = set(machines.values_list("fqdn", flat=True))
+                        orthos_fqdns.update(shared_bmc_systems)
+                        orthos_fqdns.update(
+                            remote_power_devices.values_list("fqdn", flat=True)
+                        )
                         stale_fqdns = server_obj.prune_stale(
                             orthos_fqdns, dry_run=dry_run
                         )
@@ -143,6 +148,61 @@ class UpdateCobblerMachine(Task):
             logger.exception(e)
         finally:
             logger.info("--- Cobbler deployment finished ---")
+
+
+class SyncEnclosureBMCs(Task):
+    """
+    Writes the machines and shared BMCs of an enclosure to every Cobbler server that serves one of its machines.
+
+    All other Cobbler servers only get the dedicated systems removed that are not wanted anymore, as the last users of
+    a shared BMC may have left a server together (enclosure deleted, machines deleted or deactivated at once). The
+    enclosure may not exist anymore.
+    """
+
+    def __init__(self, enclosure_id: int) -> None:
+        self._enclosure_id = enclosure_id
+
+    def execute(self) -> None:
+        machines_by_server: Dict[int, List[Machine]] = {}
+        domain_by_server: Dict[int, Domain] = {}
+        machines = (
+            Machine.active_machines.filter(enclosure_id=self._enclosure_id)
+            .select_related("fqdn_domain")
+            .order_by("pk")
+        )
+        for machine in machines:
+            server_id = machine.fqdn_domain.cobbler_server_id
+            if server_id is None:
+                continue
+            machines_by_server.setdefault(server_id, []).append(machine)
+            domain_by_server.setdefault(server_id, machine.fqdn_domain)
+        for server_id, server_machines in machines_by_server.items():
+            domain = domain_by_server[server_id]
+            try:
+                CobblerServer(domain).reconcile_shared_bmcs(server_machines)
+            except Exception:
+                logger.exception(
+                    "Syncing the BMCs of enclosure %s via the Cobbler server of domain %s failed",
+                    self._enclosure_id,
+                    domain.name,
+                )
+        cleaned_servers = set(machines_by_server)
+        for domain in Domain.objects.filter(cobbler_server__isnull=False).order_by(
+            "pk"
+        ):
+            server_id = domain.cobbler_server_id
+            if server_id is None or server_id in cleaned_servers:
+                continue
+            cleaned_servers.add(server_id)
+            try:
+                server = CobblerServer(domain)
+                server.remove_unwanted_shared_bmc_systems()
+                server.strip_enclosure_bmcs_from_inactive_machines()
+            except Exception:
+                logger.exception(
+                    "Removing unwanted shared BMC systems via the Cobbler server of domain %s failed",
+                    domain.name,
+                )
 
 
 class UpdateCobblerRemotePowerDevice(Task):

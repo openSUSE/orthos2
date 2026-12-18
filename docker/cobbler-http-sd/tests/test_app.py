@@ -105,6 +105,30 @@ def test_build_sd_groups_accepts_additional_bmc_interfaces():
     assert second_bmc_group["labels"]["__meta_cobbler_has_ipv6"] == "true"
 
 
+def test_dedicated_bmc_system_is_bmc_target():
+    """
+    Orthos 2 writes a shared BMC as a system of its own with the interface "<bmc-fqdn>-bmc".
+    """
+    interfaces = [
+        {
+            "name": "bmc1.example.org-bmc",
+            "interface_type": "bmc",
+            "mac_address": "00:11:22:33:44:07",
+            "dns": {"name": "bmc1.example.org"},
+            "ipv4": {"address": "10.0.0.7"},
+            "ipv6": {"address": ""},
+        },
+    ]
+    with patch.object(app, "fetch_network_interfaces", return_value=interfaces):
+        groups = app.build_sd_groups(
+            [{"url": "http://cobbler.example.com/cobbler_api"}]
+        )
+
+    assert len(groups) == 1
+    assert groups[0]["targets"] == ["bmc1.example.org"]
+    assert groups[0]["labels"]["__meta_cobbler_role"] == "bmc"
+
+
 def test_build_sd_groups_skips_unknown_interfaces_and_empty_addresses():
     with patch.object(
         app,

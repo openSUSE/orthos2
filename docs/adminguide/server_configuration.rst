@@ -70,6 +70,21 @@ Whether Cobbler pruning only logs what would be removed instead of actually remo
 
 Default: ``true``
 
+``cobbler.bmc.placeholder.image``
+=================================
+
+Name of the Cobbler image that the dedicated Cobbler systems of shared BMCs reference. Cobbler requires a profile or
+an image on every system; such a system is never booted, so the image only has to exist on every Cobbler server that
+serves machines with shared BMCs. Orthos 2 never creates the image, see :ref:`shared-bmcs` for a Terraform example.
+
+If the value is empty or the image doesn't exist on a Cobbler server, shared BMCs aren't written to that Cobbler
+server at all and an error is logged. They are never written as a network interface of one of the machines that use
+them.
+
+Default: empty
+
+Example: ``orthos2-bmc-placeholder``
+
 ``domain.validendings``
 =======================
 

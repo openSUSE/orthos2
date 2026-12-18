@@ -19,6 +19,7 @@ from orthos2.taskmanager.tasks.ansible import Ansible
 from orthos2.taskmanager.tasks.cobbler import (
     RegenerateCobbler,
     SyncCobblerDHCP,
+    SyncEnclosureBMCs,
     UpdateCobblerMachine,
     UpdateCobblerRemotePowerDevice,
 )
@@ -86,6 +87,7 @@ SINGLE_TASK_CLASSES: List[Type[Task]] = [
     UpdateCobblerMachine,
     UpdateCobblerRemotePowerDevice,
     SyncCobblerDHCP,
+    SyncEnclosureBMCs,
     MachineCheck,
     RegenerateMOTD,
     MachinePowercycle,
